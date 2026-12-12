@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub fn edit_metadata(String, String, String?, locale? : String, action? : String) -> String raise
+
 pub fn inspect_entry(Entry, locale? : String, desktop? : String) -> Summary raise
 
 pub fn localized(Map[String, String], String, String) -> String?
