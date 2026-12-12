@@ -4,7 +4,11 @@ let usage =
   #|  check FILE
   #|  show FILE [--locale LL_CC] [--desktop DESKTOP[:FALLBACK]]
   #|  preview FILE [--locale LL_CC] [--action NAME] [-- INPUT ...]
-  #|The arguments after -- are passed through as data. Output is JSON.
+  #|  translations FILE LOCALE
+  #|  set FILE KEY VALUE [--locale LL_CC] [--action NAME]
+  #|  unset FILE KEY [--locale LL_CC] [--action NAME]
+  #|Display keys: Name, GenericName, Comment, Icon. Actions allow Name and Icon.
+  #|set and unset write the updated document to stdout. They never launch Exec.
 
 ///|
 async fn run(args : ArrayView[String]) -> Unit {
@@ -15,6 +19,47 @@ async fn run(args : ArrayView[String]) -> Unit {
         @desktop_entry.inspect_entry(@desktop_entry.parse(@fs.read_text(path))),
       )
       println("OK")
+    }
+    ["translations", path, locale] => {
+      let entry = @desktop_entry.parse(@fs.read_text(path))
+      println(
+        ToJson::to_json(@desktop_entry.translations(entry, locale)).stringify(
+          indent=2,
+        ),
+      )
+    }
+    ["set" | "unset", path, key, .. rest] => {
+      let mut options = rest
+      let mut locale = None
+      let mut action = None
+      let value = if args[0] == "set" {
+        guard options is [new_value, .. tail] else { fail("set needs a value") }
+        options = tail
+        Some(new_value)
+      } else {
+        None
+      }
+      while !options.is_empty() {
+        match options {
+          ["--action", id, .. tail] if action is None => {
+            action = Some(id)
+            options = tail
+          }
+          ["--locale", ll, .. tail] if locale is None => {
+            locale = Some(ll)
+            options = tail
+          }
+          _ => fail("invalid or duplicate option: \{options[0]}")
+        }
+      }
+      let result = @desktop_entry.edit_metadata(
+        @fs.read_text(path),
+        key,
+        value,
+        locale?,
+        action?,
+      )
+      @stdio.stdout.text.write(result)
     }
     ["show" | "preview", path, .. rest] => {
       let preview = args[0] == "preview"

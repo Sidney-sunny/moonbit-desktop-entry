@@ -127,3 +127,15 @@ test "refuse unsafe keys, orphan translations and undesignated groups" {
     is None,
   )
 }
+
+///|
+test "report exactly which key supplied the value for each group" {
+  let entry = @desktop_entry.parse(sample)
+  let selected = @desktop_entry.translations(entry, "fr_CA.UTF-8")
+  assert_eq(selected.length(), 2)
+  assert_eq(selected[0].selected, "Name[fr]")
+  assert_true(!selected[0].exact)
+  assert_eq(selected[1].group, "Desktop Action New")
+  assert_eq(selected[1].value, "Canvas")
+  assert_true(@desktop_entry.translations(entry, "fr")[0].exact)
+}

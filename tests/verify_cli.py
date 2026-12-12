@@ -47,6 +47,30 @@ localized = reference.content["Desktop Entry"]["Name[zh_CN]"]
 assert argv == ["sketch", "--icon", reference.getIcon(), "--title", localized, *names]
 assert json.loads(run("preview", path, "--action", "New")) == ["sketch", "--new"]
 with tempfile.TemporaryDirectory(prefix="entry-") as temp:
+    path2 = Path(temp) / "localized.desktop"
+    original = path.read_bytes().decode("utf-8")
+    update = run("set", path, "Name", "Studio de dessin", "--locale", "fr")
+    path2.write_bytes(update.encode())
+    french = DesktopEntry(str(path2))
+    french.validate()
+    assert french.content["Desktop Entry"]["Name[fr]"] == "Studio de dessin"
+    report = json.loads(run("translations", path2, "fr_CA.UTF-8"))
+    assert report[0] == dict(group="Desktop Entry",key="Name",selected="Name[fr]",exact=False,value="Studio de dessin")
+    assert report[-1]["group"] == "Desktop Action New" and report[-1]["selected"] == "Name"
+    assert run("unset", path2, "Name", "--locale", "fr") == original
+    action = run("set", path2, "Name", "Nouveau", "--action", "New", "--locale", "fr_CA")
+    path2.write_bytes(action.encode())
+    localized = DesktopEntry(str(path2))
+    localized.validate()
+    assert localized.content["Desktop Action New"]["Name[fr_CA]"] == "Nouveau"
+    assert json.loads(run("translations", path2, "fr_CA"))[-1]["exact"]
+    assert json.loads(run("preview", path2, "--locale", "fr_CA"))[-1] == "Studio de dessin"
+    assert run("set", path, "Name", "二号", "--locale", "zh_CN") == original.replace("绘图工作室","二号")
+    for params in [("unset",path,"Name"), ("set",path,"Exec","other"),
+                   ("unset",path,"Comment"), ("set",path,"Name","X","--locale","fr","--locale","de"),
+                   ("set",path,"Name","X","--action","Missing")]:
+        assert run(*params, fail=True) == ""
+    assert path.read_bytes() == original.encode()
     bad = Path(temp) / "bad.desktop"
     for value in ["app %U %f", "app %Z", "app | x", "app \"unclosed"]:
         bad.write_text(f"[Desktop Entry]\nName=App\nType=Application\nExec={value}\n", encoding="utf-8")

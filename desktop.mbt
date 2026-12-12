@@ -109,17 +109,74 @@ fn locales(locale : String) -> Array[String] {
 }
 
 ///|
+fn selected_key(
+  group : Map[String, String],
+  key : String,
+  locale : String,
+) -> String {
+  for candidate in locales(locale) {
+    let localized_name = "\{key}[\{candidate}]"
+    if group.contains(localized_name) {
+      return localized_name
+    }
+  }
+  key
+}
+
+///|
 pub fn localized(
   group : Map[String, String],
   key : String,
   locale : String,
 ) -> String? {
-  for candidate in locales(locale) {
-    if group.get("\{key}[\{candidate}]") is Some(value) {
-      return Some(value)
+  group.get(selected_key(group, key, locale))
+}
+
+///|
+/// One display string, with the source key selected after locale fallback.
+#derive(ToJson)
+pub struct Translation {
+  group : String
+  key : String
+  selected : String
+  exact : Bool
+  value : String
+}
+
+///|
+/// Report application and action labels in declaration order.
+pub fn translations(entry : Entry, locale : String) -> Array[Translation] raise {
+  let requested = locale_key(locale)
+  let info = inspect_entry(entry)
+  let result = []
+  let groups = ["Desktop Entry"]
+  if info.entry_type == "Application" {
+    for action in info.actions {
+      groups.push("Desktop Action " + action)
     }
   }
-  group.get(key)
+  for name in groups {
+    let group = entry.groups[name]
+    let keys = if name == "Desktop Entry" {
+      ["Name", "GenericName", "Comment"]
+    } else {
+      ["Name"]
+    }
+    for key in keys {
+      if !group.contains(key) {
+        continue
+      }
+      let selected = selected_key(group, key, requested)
+      result.push(Translation::{
+        group: name,
+        key,
+        selected,
+        exact: selected == "\{key}[\{requested}]",
+        value: group[selected],
+      })
+    }
+  }
+  result
 }
 
 ///|
