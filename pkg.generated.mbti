@@ -1,0 +1,30 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Sidney-sunny/desktop_entry"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn localized(Map[String, String], String, String) -> String?
+
+pub fn parse(String) -> Entry raise
+
+pub fn visibility(Entry, String) -> Visibility raise
+
+// Errors
+
+// Types and methods
+pub struct Entry {
+  groups : Map[String, Map[String, String]]
+}
+
+#derive(@json.ToJson)
+pub struct Visibility {
+  visible : Bool
+  reason : String
+}
+
+// Type aliases
+
+// Traits
