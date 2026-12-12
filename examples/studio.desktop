@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Sketch Studio
+Name[zh_CN]=绘图工作室
+Comment=Sketch a picture
+Comment[zh_CN]=打开或创建画布
+Icon=applications-graphics
+Exec=sketch %i --title %c %F
+Terminal=false
+OnlyShowIn=GNOME;KDE;
+Categories=Graphics;
+Actions=New;
+
+[Desktop Action New]
+Name=New canvas
+Name[zh_CN]=新建画布
+Exec=sketch --new
