@@ -57,3 +57,32 @@ test "D-Bus activation, links and directories" {
     )
   }
 }
+
+///|
+test "launch settings and link targets must match the entry type" {
+  for
+    fields in [
+      "Type=Directory\nExec=app", "Type=Directory\nActions=New;", "Type=Link\nURL=https://example.org\nTerminal=false",
+      "Type=Application\nExec=app\nURL=https://example.org", "Type=Link",
+    ] {
+    let entry = @desktop_entry.parse("[Desktop Entry]\nName=Test\n" + fields)
+    assert_true(
+      (Some(@desktop_entry.inspect_entry(entry)) catch { _ => None }) is None,
+    )
+  }
+}
+
+///|
+test "optional application hints use strict boolean values" {
+  let app = "[Desktop Entry]\nName=Test\nType=Application\nExec=run\n"
+  for key in ["StartupNotify", "PrefersNonDefaultGPU", "SingleMainWindow"] {
+    for value in ["true", "false"] {
+      let entry = @desktop_entry.parse(app + key + "=" + value)
+      assert_eq(@desktop_entry.inspect_entry(entry).name, "Test")
+    }
+    let entry = @desktop_entry.parse(app + key + "=1")
+    assert_true(
+      (Some(@desktop_entry.inspect_entry(entry)) catch { _ => None }) is None,
+    )
+  }
+}

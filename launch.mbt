@@ -142,10 +142,28 @@ pub fn inspect_entry(
   let group = entry.groups["Desktop Entry"]
   let kind = required(group, "Type")
   let name = required(group, "Name")
+  if kind != "Link" && group.contains("URL") {
+    fail("URL requires Type=Link")
+  }
+  if kind == "Link" || kind == "Directory" {
+    for
+      key in [
+        "Exec", "TryExec", "Path", "Terminal", "Actions", "DBusActivatable", "StartupNotify",
+        "StartupWMClass", "PrefersNonDefaultGPU", "SingleMainWindow",
+      ] {
+      if group.contains(key) {
+        fail("\{key} requires Type=Application")
+      }
+    }
+  }
   let dbus = flag(group, "DBusActivatable")
-  ignore(flag(group, "Terminal"))
-  ignore(flag(group, "NoDisplay"))
-  ignore(flag(group, "Hidden"))
+  for
+    key in [
+      "Terminal", "NoDisplay", "Hidden", "StartupNotify", "PrefersNonDefaultGPU",
+      "SingleMainWindow",
+    ] {
+    ignore(flag(group, key))
+  }
   let actions = names(group, "Actions")
   let seen = Map([])
   match kind {
