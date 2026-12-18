@@ -1,4 +1,24 @@
 ///|
+fn append_word(
+  args : Array[String],
+  token : Array[Char],
+  quoted : Bool,
+) -> Unit raise {
+  let word = String::from_array(token)
+  if args.is_empty() && (word.is_empty() || word.contains_char('=')) {
+    fail("invalid executable")
+  }
+  // Keep %% intact for expand_arg, but reject substitutions before losing
+  // the distinction between quoted and unquoted arguments.
+  if (quoted || args.is_empty()) &&
+    word.contains_char('%') &&
+    word.replace_all(old="%%", new="").contains_char('%') {
+    fail("field codes are not allowed in a quoted argument or executable")
+  }
+  args.push(word)
+}
+
+///|
 /// Tokenize after unescaping the desktop string, before expanding field codes.
 /// This is not a shell: quoting an argument never evaluates its contents.
 fn words(command : String) -> Array[String] raise {
@@ -27,7 +47,7 @@ fn words(command : String) -> Array[String] raise {
       }
     } else if ch == ' ' || ch == '\t' {
       if closed || !token.is_empty() {
-        args.push(String::from_array(token))
+        append_word(args, token, closed)
         token = []
         closed = false
       }
@@ -46,13 +66,9 @@ fn words(command : String) -> Array[String] raise {
   }
   guard !quoted && !escaped else { fail("unterminated quoted argument") }
   if closed || !token.is_empty() {
-    args.push(String::from_array(token))
+    append_word(args, token, closed)
   }
-  guard !args.is_empty() &&
-    !args[0].is_empty() &&
-    !args[0].contains_any(chars="=%") else {
-    fail("invalid executable")
-  }
+  guard !args.is_empty() else { fail("missing executable") }
   args
 }
 

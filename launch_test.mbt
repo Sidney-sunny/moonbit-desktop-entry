@@ -45,6 +45,26 @@ test "missing keys and invalid expansion codes" {
 }
 
 ///|
+test "quoted arguments reject substitutions but preserve escaped percent signs" {
+  let source = "[Desktop Entry]\nType=Application\nName=Viewer\nExec="
+  for
+    command in [
+      "run \"%F\"", "run \"Title: %c\" x", "run \"%%%k\"", "run \"%i\"", "%c arg",
+    ] {
+    let entry = @desktop_entry.parse(source + command)
+    assert_true(
+      (Some(@desktop_entry.preview(entry, "f", [])) catch { _ => None }) is None,
+    )
+  }
+  let entry = @desktop_entry.parse(
+    source + "\"/opt/100%% App\" \"\" \"%%c 90%%\" %c",
+  )
+  assert_eq(@desktop_entry.preview(entry, "f", []), [
+    "/opt/100% App", "", "%c 90%", "Viewer",
+  ])
+}
+
+///|
 test "D-Bus activation, links and directories" {
   for
     extra in [
