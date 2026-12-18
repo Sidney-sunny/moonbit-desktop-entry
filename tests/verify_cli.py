@@ -74,6 +74,11 @@ with tempfile.TemporaryDirectory(prefix="entry-") as temp:
     assert localized.content["Desktop Action New"]["Name[fr_CA]"] == "Nouveau"
     assert json.loads(run("translations", path2, "fr_CA"))[-1]["exact"]
     assert json.loads(run("preview", path2, "--locale", "fr_CA"))[-1] == "Studio de dessin"
+    icon = run("set", path2, "Icon", "studio-fr", "--locale", "fr")
+    path2.write_bytes(icon.encode())
+    expected_icon = DesktopEntry(str(path2)).content["Desktop Entry"]["Icon[fr]"]
+    assert json.loads(run("preview", path2, "--locale", "fr_CA"))[1:3] == ["--icon", expected_icon]
+    assert run("unset", path2, "Icon", "--locale", "fr") == action
     assert run("set", path, "Name", "二号", "--locale", "zh_CN") == original.replace("绘图工作室","二号")
     for params in [("unset",path,"Name"), ("set",path,"Exec","other"),
                    ("unset",path,"Comment"), ("set",path,"Name","X","--locale","fr","--locale","de"),

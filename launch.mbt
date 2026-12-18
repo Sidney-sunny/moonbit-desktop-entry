@@ -253,5 +253,6 @@ pub fn preview(
     }
   }
   let command = required(group, "Exec")
-  expand(command, info.name, path, main.get("Icon"), inputs)
+  // Like %c, %i refers to the application even for an action's Exec.
+  expand(command, info.name, path, localized(main, "Icon", locale), inputs)
 }

@@ -29,6 +29,36 @@ test "localized arguments, icon and percent expansion are literal" {
 }
 
 ///|
+test "icon expansion follows the application locale even for action commands" {
+  let input =
+    #|[Desktop Entry]
+    #|Type=Application
+    #|Name=Studio
+    #|Icon=studio
+    #|Icon[fr]=studio-fr
+    #|Icon[fr_CA]=studio-ca
+    #|Icon[de]=
+    #|Exec=studio %i
+    #|Actions=Open;
+    #|[Desktop Action Open]
+    #|Name=Open
+    #|Icon=folder
+    #|Exec=studio %i --open
+  let entry = @desktop_entry.parse(input)
+  assert_eq(@desktop_entry.preview(entry, "f", [], locale="fr_CA.UTF-8"), [
+    "studio", "--icon", "studio-ca",
+  ])
+  assert_eq(
+    @desktop_entry.preview(entry, "f", [], locale="fr_BE", action="Open"),
+    ["studio", "--icon", "studio-fr", "--open"],
+  )
+  assert_eq(@desktop_entry.preview(entry, "f", [], locale="de"), ["studio"])
+  assert_eq(@desktop_entry.preview(entry, "f", [], locale="en"), [
+    "studio", "--icon", "studio",
+  ])
+}
+
+///|
 test "missing keys and invalid expansion codes" {
   for
     field in [
