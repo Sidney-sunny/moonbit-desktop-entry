@@ -11,6 +11,41 @@ let usage =
   #|set and unset write the updated document to stdout. They never launch Exec.
 
 ///|
+priv struct Options {
+  locale : String?
+  desktop : String?
+  action : String?
+  inputs : Array[String]
+}
+
+///|
+fn parse_options(command : String, rest : ArrayView[String]) -> Options raise {
+  let mut options = rest
+  let mut locale = None
+  let mut desktop = None
+  let mut action = None
+  let mut inputs = []
+  while !options.is_empty() {
+    if command == "preview" && options is ["--", .. tail] {
+      inputs = tail.to_owned()
+      break
+    }
+    guard options is [flag, value, .. tail] && !value.has_prefix("--") else {
+      fail("missing value for \{options[0]}")
+    }
+    match flag {
+      "--locale" if locale is None => locale = Some(value)
+      "--desktop" if command == "show" && desktop is None =>
+        desktop = Some(value)
+      "--action" if command != "show" && action is None => action = Some(value)
+      _ => fail("invalid or duplicate option: \{flag}")
+    }
+    options = tail
+  }
+  { locale, desktop, action, inputs, }
+}
+
+///|
 async fn run(args : ArrayView[String]) -> Unit {
   match args {
     [] | ["--help"] | ["-h"] | ["help"] => println(usage)
@@ -29,29 +64,13 @@ async fn run(args : ArrayView[String]) -> Unit {
       )
     }
     ["set" | "unset", path, key, .. rest] => {
-      let mut options = rest
-      let mut locale = None
-      let mut action = None
-      let value = if args[0] == "set" {
-        guard options is [new_value, .. tail] else { fail("set needs a value") }
-        options = tail
-        Some(new_value)
+      let (value, flags) = if args[0] == "set" {
+        guard rest is [new_value, .. tail] else { fail("set needs a value") }
+        (Some(new_value), tail)
       } else {
-        None
+        (None, rest)
       }
-      while !options.is_empty() {
-        match options {
-          ["--action", id, .. tail] if action is None => {
-            action = Some(id)
-            options = tail
-          }
-          ["--locale", ll, .. tail] if locale is None => {
-            locale = Some(ll)
-            options = tail
-          }
-          _ => fail("invalid or duplicate option: \{options[0]}")
-        }
-      }
+      let { locale, action, .. } = parse_options(args[0], flags)
       let result = @desktop_entry.edit_metadata(
         @fs.read_text(path),
         key,
@@ -62,40 +81,14 @@ async fn run(args : ArrayView[String]) -> Unit {
       @stdio.stdout.text.write(result)
     }
     ["show" | "preview", path, .. rest] => {
-      let preview = args[0] == "preview"
-      let mut options = rest
-      let mut locale = "C"
-      let mut desktop = ""
-      let mut action = None
-      let mut inputs = []
-      while !options.is_empty() {
-        match options {
-          ["--locale", value, .. tail] => {
-            locale = value
-            options = tail
-          }
-          ["--desktop", value, .. tail] if !preview => {
-            desktop = value
-            options = tail
-          }
-          ["--action", value, .. tail] if preview => {
-            action = Some(value)
-            options = tail
-          }
-          ["--", .. tail] if preview => {
-            inputs = tail.to_owned()
-            break
-          }
-          _ => fail("invalid or incomplete option: \{options[0]}")
-        }
-      }
+      let { locale, desktop, action, inputs, } = parse_options(args[0], rest)
       let entry = @desktop_entry.parse(@fs.read_text(path))
-      let output = if preview {
+      let output = if args[0] == "preview" {
         ToJson::to_json(
-          @desktop_entry.preview(entry, path, inputs, locale~, action?),
+          @desktop_entry.preview(entry, path, inputs, locale?, action?),
         )
       } else {
-        ToJson::to_json(@desktop_entry.inspect_entry(entry, locale~, desktop~))
+        ToJson::to_json(@desktop_entry.inspect_entry(entry, locale?, desktop?))
       }
       println(output.stringify(indent=2))
     }

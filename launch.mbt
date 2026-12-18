@@ -155,6 +155,7 @@ pub fn inspect_entry(
   locale~ : String = "C",
   desktop~ : String = "",
 ) -> Summary raise {
+  let requested = locale_key(locale)
   let group = entry.groups["Desktop Entry"]
   let kind = required(group, "Type")
   let name = required(group, "Name")
@@ -223,8 +224,8 @@ pub fn inspect_entry(
   }
   {
     entry_type: kind,
-    name: localized(group, "Name", locale).unwrap_or(name),
-    comment: localized(group, "Comment", locale),
+    name: localized(group, "Name", requested).unwrap_or(name),
+    comment: localized(group, "Comment", requested),
     visibility: visibility(entry, desktop),
     actions,
     dbus,

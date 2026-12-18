@@ -55,6 +55,19 @@ argv = json.loads(run("preview", path, "--locale", "zh_CN.UTF-8", "--", *names))
 localized = reference.content["Desktop Entry"]["Name[zh_CN]"]
 assert argv == ["sketch", "--icon", reference.getIcon(), "--title", localized, *names]
 assert json.loads(run("preview", path, "--action", "New")) == ["sketch", "--new"]
+assert json.loads(run("preview", path, "--", "--locale", "--"))[-2:] == ["--locale", "--"]
+for command, flags in [
+    ("show", ["--locale", "fr", "--locale", "de"]),
+    ("show", ["--desktop", "GNOME", "--desktop", "KDE"]),
+    ("show", ["--action", "New"]),
+    ("show", ["--locale", "fr_"]),
+    ("preview", ["--locale", "--"]),
+    ("preview", ["--action", "New", "--action", "New"]),
+    ("preview", ["--desktop", "GNOME"]),
+    ("preview", ["--locale"]),
+    ("unset", ["Comment", "--desktop", "XFCE"]),
+]:
+    assert run(command, path, *flags, fail=True) == ""
 with tempfile.TemporaryDirectory(prefix="entry-") as temp:
     path2 = Path(temp) / "localized.desktop"
     original = path.read_bytes().decode("utf-8")
