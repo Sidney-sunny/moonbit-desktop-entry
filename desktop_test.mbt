@@ -38,3 +38,30 @@ test "syntax and duplicate keys are diagnosed" {
     assert_true((Some(@desktop_entry.parse(input)) catch { _ => None }) is None)
   }
 }
+
+///|
+test "group headers use printable ASCII even when labels are translated" {
+  for name in ["Bad\tGroup", "A[B", "组", "End\u007f"] {
+    let source = "[Desktop Entry]\n[\{name}]\nName=Test"
+    assert_true(
+      (Some(@desktop_entry.parse(source)) catch { _ => None }) is None,
+    )
+  }
+  let entry = @desktop_entry.parse("[Desktop Entry]\n[X-Tool 1.0]\nName=示例")
+  assert_eq(entry.groups["X-Tool 1.0"]["Name"], "示例")
+}
+
+///|
+test "translations require a default in the same group in either order" {
+  let source = "[Desktop Entry]\nName[fr]=Outil\nName=Tool\n"
+  let parsed = @desktop_entry.parse(source)
+  assert_eq(
+    @desktop_entry.localized(parsed.groups["Desktop Entry"], "Name", "fr"),
+    Some("Outil"),
+  )
+  for extra in ["Comment[fr]=Texte", "[Desktop Action Edit]\nName[fr]=Modifier"] {
+    assert_true(
+      (Some(@desktop_entry.parse(source + extra)) catch { _ => None }) is None,
+    )
+  }
+}

@@ -69,8 +69,13 @@ pub fn parse(source : String) -> Entry raise {
         fail("line \{i+1}: invalid group")
       }
       let name = line[1:line.length() - 1].to_owned()
-      guard !name.contains_any(chars="[]") && !groups.contains(name) else {
-        fail("line \{i+1}: invalid or duplicate group \{name}")
+      for ch in name {
+        guard ch >= ' ' && ch <= '~' && ch != '[' && ch != ']' else {
+          fail("line \{i+1}: invalid group name")
+        }
+      }
+      guard !groups.contains(name) else {
+        fail("line \{i+1}: duplicate group \{name}")
       }
       if current.is_empty() && name != "Desktop Entry" {
         fail("the first group must be [Desktop Entry]")
@@ -93,6 +98,15 @@ pub fn parse(source : String) -> Entry raise {
   }
   guard groups.contains("Desktop Entry") else {
     fail("missing [Desktop Entry]")
+  }
+  // A translation may appear before its default, but not in a different group.
+  for name, group in groups {
+    for key in group.keys() {
+      if key.split_once("[") is Some((base, _)) &&
+        !group.contains(base.to_owned()) {
+        fail("[\{name}]: \{key} requires a default \{base}")
+      }
+    }
   }
   { groups, }
 }
