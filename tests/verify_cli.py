@@ -48,6 +48,21 @@ from xdg.DesktopEntry import DesktopEntry
 path = ROOT / "examples/studio.desktop"
 reference = DesktopEntry(str(path))
 reference.validate()
+link = ROOT / "examples/spec.desktop"
+directory = ROOT / "examples/graphics.directory"
+assert run("check", path, link, directory).strip() == "OK"
+for fixture in [link, directory]:
+    entry = DesktopEntry(str(fixture))
+    if fixture == link:
+        # PyXDG 0.28 validate() incorrectly requires Type=URL for the URL key.
+        assert entry.getType() == "Link"
+        assert entry.getURL() == "https://specifications.freedesktop.org/desktop-entry/latest-single/"
+    else:
+        entry.validate()
+    summary = json.loads(run("show", fixture, "--locale", "zh_CN"))
+    assert summary["entry_type"] == entry.getType()
+    assert summary["name"] == entry.content["Desktop Entry"]["Name[zh_CN]"]
+    assert run("preview", fixture, fail=True) == ""
 for desktop in ["GNOME", "KDE", "XFCE"]:
     summary = json.loads(run("show", path, "--desktop", desktop))
     assert summary["entry_type"] == reference.getType()
@@ -115,4 +130,4 @@ with tempfile.TemporaryDirectory(prefix="entry-") as temp:
     assert run("check", bad, path, missing, broken, fail=True,
                errors=(str(bad), "unterminated quoted argument", str(missing),
                        str(broken), "missing URL")) == ""
-print("PASS: PyXDG accepts the fixture, menu decisions and translated arguments agree.")
+print("PASS: Batch checks, PyXDG comparisons, metadata edits and previews passed.")

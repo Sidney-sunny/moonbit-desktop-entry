@@ -4,6 +4,8 @@ version = "0.1.0"
 
 readme = "README.md"
 
+repository = "https://github.com/Sidney-sunny/moonbit-desktop-entry"
+
 license = "Apache-2.0"
 
 description = "Inspect localized freedesktop application entries and preview launch arguments."
