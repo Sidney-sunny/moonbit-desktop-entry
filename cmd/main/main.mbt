@@ -1,7 +1,7 @@
 ///|
 let usage =
   #|MoonDesktopEntry — inspect .desktop files without launching apps
-  #|  check FILE
+  #|  check FILE [FILE ...]
   #|  show FILE [--locale LL_CC] [--desktop DESKTOP[:FALLBACK]]
   #|  preview FILE [--locale LL_CC] [--action NAME] [-- INPUT ...]
   #|  translations FILE LOCALE
@@ -46,15 +46,31 @@ fn parse_options(command : String, rest : ArrayView[String]) -> Options raise {
 }
 
 ///|
+/// Check all inputs so packaging jobs see every failing path in a single run.
+async fn check_files(paths : ArrayView[String]) -> Unit {
+  let mut failed = false
+  for path in paths {
+    try {
+      let entry = @desktop_entry.parse(@fs.read_text(path))
+      ignore(@desktop_entry.inspect_entry(entry))
+    } catch {
+      err => {
+        failed = true
+        @stdio.stderr.text.write("\{path}: \{err}\n")
+      }
+    }
+  }
+  if failed {
+    @env.exit(1)
+  }
+  println("OK")
+}
+
+///|
 async fn run(args : ArrayView[String]) -> Unit {
   match args {
     [] | ["--help"] | ["-h"] | ["help"] => println(usage)
-    ["check", path] => {
-      ignore(
-        @desktop_entry.inspect_entry(@desktop_entry.parse(@fs.read_text(path))),
-      )
-      println("OK")
-    }
+    ["check", _, ..] => check_files(args[1:])
     ["translations", path, locale] => {
       let entry = @desktop_entry.parse(@fs.read_text(path))
       println(

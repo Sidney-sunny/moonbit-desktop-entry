@@ -19,7 +19,7 @@ else:
     CLI = ["moonrun", BINARY, "--"]
 
 
-def process(*args, cwd=ROOT, data=b"", fail=False):
+def process(*args, cwd=ROOT, data=b"", fail=False, errors=()):
     result = subprocess.run([str(arg) for arg in args], cwd=cwd, input=data,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             timeout=45, check=False)
@@ -27,6 +27,10 @@ def process(*args, cwd=ROOT, data=b"", fail=False):
         raise AssertionError((args, result.returncode,
                               result.stderr.decode("utf-8", "replace")[:700],
                               result.stdout.decode("utf-8", "replace")[:350]))
+    if errors:
+        assert result.returncode == 1, result.returncode
+    for message in errors:
+        assert message.encode("utf-8") in result.stderr, result.stderr
     return result.stdout
 
 
@@ -102,4 +106,13 @@ with tempfile.TemporaryDirectory(prefix="entry-") as temp:
     for value in ["app %U %f", "app %Z", "app | x", "app \"unclosed"]:
         bad.write_text(f"[Desktop Entry]\nName=App\nType=Application\nExec={value}\n", encoding="utf-8")
         assert run("check", bad, fail=True) == ""
+    assert run("check", path).strip() == "OK"
+    assert run("check", path, path2).strip() == "OK"
+    assert run("check", fail=True) == ""
+    missing = Path(temp) / "missing.desktop"
+    broken = Path(temp) / "broken name.desktop"
+    broken.write_text("[Desktop Entry]\nType=Link\nName=Site\n", encoding="utf-8")
+    assert run("check", bad, path, missing, broken, fail=True,
+               errors=(str(bad), "unterminated quoted argument", str(missing),
+                       str(broken), "missing URL")) == ""
 print("PASS: PyXDG accepts the fixture, menu decisions and translated arguments agree.")
