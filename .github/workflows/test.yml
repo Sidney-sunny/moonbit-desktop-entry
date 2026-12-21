@@ -1,0 +1,42 @@
+name: Desktop entry checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install MoonBit and Linux reference tools
+        env:
+          MOONBIT_INSTALL_VERSION: 1.0.0-rc1+3c0520448
+        run: |
+          curl -fsSL --retry 3 https://cli.moonbitlang.com/install/unix.sh -o "$RUNNER_TEMP/moonbit-install.sh"
+          bash "$RUNNER_TEMP/moonbit-install.sh"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+          sudo apt-get update
+          sudo apt-get install -y desktop-file-utils python3-xdg python3-gi gir1.2-glib-2.0
+      - name: Check interfaces and formatting
+        run: |
+          moon version --all
+          moon check --deny-warn
+          moon info
+          moon fmt --check
+          git diff --exit-code
+      - name: Run Wasm and native tests
+        run: |
+          moon test --target wasm --deny-warn
+          moon test --target native --deny-warn
+      - name: Compare the CLI with PyXDG, GLib and desktop-file-validate
+        run: |
+          moon build --target wasm --deny-warn
+          /usr/bin/python3 tests/verify_cli.py --linux
