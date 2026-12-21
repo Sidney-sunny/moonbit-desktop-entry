@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Paper Viewer
+Name[fr]=Visionneuse
+Name[zh_CN]=文档查看器
+GenericName=Document Viewer
+GenericName[fr]=Lecteur de documents
+GenericName[zh_CN]=文档阅读器
+Comment=Read a document
+Comment[fr]=Lire un document
+Comment[zh_CN]=阅读文档
+Icon=accessories-text-editor
+Exec=paper-viewer --title=%c --file=%f
+Categories=Office;Viewer;
+NotShowIn=KDE;
+Actions=Open-URL;
+
+[Desktop Action Open-URL]
+Name=Open a link
+Name[fr]=Ouvrir un lien
+Name[zh_CN]=打开链接
+Exec=paper-viewer --url=%u

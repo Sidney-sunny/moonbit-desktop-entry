@@ -73,3 +73,42 @@ test "a DBus-only action needs a label but no Exec" {
   assert_true(issues[0].key == Some("Name") && issues[0].line == Some(6))
   assert_true(@desktop_entry.diagnose(input + "Name=Open").is_empty())
 }
+
+///|
+test "locale suffixes belong to display fields, not executable settings" {
+  let input =
+    #|[Desktop Entry]
+    #|Type=Application
+    #|Type[fr]=Application
+    #|Name=Editor
+    #|Name[x-test]=xxEditorxx
+    #|X-Label=Custom
+    #|X-Label[fr]=Autre
+    #|Exec=draw
+    #|Exec[fr]=other
+    #|Actions=New;
+    #|[Desktop Action New]
+    #|Name=New
+    #|Exec=draw --new
+    #|Exec[fr]=other
+    #|[X-Other]
+    #|Exec=Hello
+    #|Exec[fr]=Bonjour
+  let issues = @desktop_entry.diagnose(input)
+  assert_eq(issues.map(d => d.line.unwrap_or(0)), [3, 9, 14])
+  assert_eq(issues[1].message, "Exec cannot be localized")
+}
+
+///|
+test "a trailing separator is optional but embedded empty desktop names are errors" {
+  let base = "[Desktop Entry]\nType=Directory\nName=Tools\nOnlyShowIn="
+  for names in ["GNOME;KDE", "GNOME;KDE;", ""] {
+    assert_true(@desktop_entry.diagnose(base + names).is_empty())
+  }
+  for names in ["GNOME;;KDE", ";", "KDE;;"] {
+    assert_eq(
+      @desktop_entry.diagnose(base + names)[0].message,
+      "empty desktop name",
+    )
+  }
+}

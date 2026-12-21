@@ -3,10 +3,13 @@ let usage =
   #|MoonDesktopEntry — inspect .desktop files without launching apps
   #|  check [--json] FILE [FILE ...]
   #|  show FILE [--locale LL_CC] [--desktop DESKTOP[:FALLBACK]]
-  #|  preview FILE [--locale LL_CC] [--action NAME] [-- INPUT ...]
-  #|  translations FILE LOCALE
+  #|  preview FILE [--all] [--locale LL_CC] [--action NAME] [-- INPUT ...]
+  #|  translations FILE LOCALE [--missing] [--require-exact]
   #|  set FILE KEY VALUE [--locale LL_CC] [--action NAME]
   #|  unset FILE KEY [--locale LL_CC] [--action NAME]
+  #|check --json reports every path, including read errors. Failures exit 1.
+  #|preview --all returns one argv per input for %f or %u, one argv otherwise.
+  #|--missing lists only fallbacks. --require-exact exits 1 on any fallback.
   #|Display keys: Name, GenericName, Comment, Icon. Actions allow Name and Icon.
   #|set and unset write the updated document to stdout. They never launch Exec.
 
@@ -15,6 +18,7 @@ priv struct Options {
   locale : String?
   desktop : String?
   action : String?
+  all : Bool
   inputs : Array[String]
 }
 
@@ -25,10 +29,16 @@ fn parse_options(command : String, rest : ArrayView[String]) -> Options raise {
   let mut desktop = None
   let mut action = None
   let mut inputs = []
+  let mut all = false
   while !options.is_empty() {
     if command == "preview" && options is ["--", .. tail] {
       inputs = tail.to_owned()
       break
+    }
+    if command == "preview" && !all && options is ["--all", .. tail] {
+      all = true
+      options = tail
+      continue
     }
     guard options is [flag, value, .. tail] && !value.has_prefix("--") else {
       raise Failure("missing value for \{options[0]}")
@@ -42,7 +52,7 @@ fn parse_options(command : String, rest : ArrayView[String]) -> Options raise {
     }
     options = tail
   }
-  { locale, desktop, action, inputs, }
+  { locale, desktop, action, all, inputs, }
 }
 
 ///|
@@ -90,13 +100,27 @@ async fn run(args : ArrayView[String]) -> Unit {
     [] | ["--help"] | ["-h"] | ["help"] => println(usage)
     ["check", "--json", _, ..] => check_files(args[2:], json=true)
     ["check", path, ..] if path != "--json" => check_files(args[1:], json=false)
-    ["translations", path, locale] => {
+    ["translations", path, locale, .. flags] => {
+      let mut missing = false
+      let mut require_exact = false
+      for flag in flags {
+        match flag {
+          "--missing" if !missing => missing = true
+          "--require-exact" if !require_exact => require_exact = true
+          _ => raise Failure("invalid or duplicate option: \{flag}")
+        }
+      }
       let entry = @desktop_entry.parse(@fs.read_text(path))
-      println(
-        ToJson::to_json(@desktop_entry.translations(entry, locale)).stringify(
-          indent=2,
-        ),
-      )
+      let labels = @desktop_entry.translations(entry, locale)
+      let report = if missing {
+        labels.filter(label => !label.exact)
+      } else {
+        labels
+      }
+      println(ToJson::to_json(report).stringify(indent=2))
+      if require_exact && labels.any(label => !label.exact) {
+        @env.exit(1)
+      }
     }
     ["set" | "unset", path, key, .. rest] => {
       let (value, flags) = if args[0] == "set" {
@@ -118,9 +142,16 @@ async fn run(args : ArrayView[String]) -> Unit {
       @stdio.stdout.text.write(result)
     }
     ["show" | "preview", path, .. rest] => {
-      let { locale, desktop, action, inputs, } = parse_options(args[0], rest)
+      let { locale, desktop, action, all, inputs, } = parse_options(
+        args[0],
+        rest,
+      )
       let entry = @desktop_entry.parse(@fs.read_text(path))
-      let output = if args[0] == "preview" {
+      let output = if all {
+        ToJson::to_json(
+          @desktop_entry.preview_all(entry, path, inputs, locale?, action?),
+        )
+      } else if args[0] == "preview" {
         ToJson::to_json(
           @desktop_entry.preview(entry, path, inputs, locale?, action?),
         )

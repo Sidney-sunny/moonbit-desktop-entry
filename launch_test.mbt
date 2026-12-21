@@ -136,3 +136,58 @@ test "optional application hints use strict boolean values" {
     )
   }
 }
+
+///|
+test "single-file fields inside arguments preserve boundaries and expand only once" {
+  let entry = @desktop_entry.parse(
+    "[Desktop Entry]\nType=Application\nName=App %F\nExec=draw --input=%f:%c %%u %k",
+  )
+  let inputs = ["my art.svg", "图纸 %k.svg", ""]
+  let calls = @desktop_entry.preview_all(entry, "path %u", inputs)
+  assert_eq(calls.length(), 3)
+  for i, input in inputs {
+    assert_eq(calls[i], ["draw", "--input=\{input}:App %F", "%u", "path %u"])
+  }
+  assert_eq(@desktop_entry.preview(entry, "path %u", inputs), calls[0])
+  assert_eq(@desktop_entry.preview(entry, "app", []), [
+    "draw", "--input=:App %F", "%u", "app",
+  ])
+}
+
+///|
+test "preview all splits action URLs but keeps lists together" {
+  let entry = @desktop_entry.parse(
+    "[Desktop Entry]\nType=Application\nName=App\nExec=app %U\nActions=Open;\n[Desktop Action Open]\nName=Open\nExec=app %u --open",
+  )
+  let urls = ["file:///two%20words", "https://example.org/?q=%c"]
+  let main = @desktop_entry.preview_all(entry, "f", urls)
+  assert_eq(main.length(), 1)
+  assert_eq(main[0], ["app", urls[0], urls[1]])
+  let action = @desktop_entry.preview_all(entry, "f", urls, action="Open")
+  assert_eq(action.length(), 2)
+  assert_eq(action[0], ["app", urls[0], "--open"])
+  assert_eq(action[1], ["app", urls[1], "--open"])
+  let no_input = @desktop_entry.preview_all(entry, "f", [], action="Open")
+  assert_eq(no_input.length(), 1)
+  assert_eq(no_input[0], ["app", "--open"])
+}
+
+///|
+test "deprecated fields are removed without losing a quoted empty argument" {
+  let entry = @desktop_entry.parse(
+    "[Desktop Entry]\nType=Application\nName=App\nExec=app %d %D %n %N %v %m \"\" left%vright %%f",
+  )
+  let calls = @desktop_entry.preview_all(entry, "", ["a", "b"])
+  assert_eq(calls.length(), 1)
+  assert_eq(calls[0], ["app", "", "leftright", "%f"])
+}
+
+///|
+test "embedded fields share the one-input rule with standalone fields" {
+  for arg in ["--one=%f %U", "%f%u", "%U x%u", "a%F", "%Utail", "a%i", "a%"] {
+    let input = "[Desktop Entry]\nType=Application\nName=App\nExec=draw " + arg
+    let issues = @desktop_entry.diagnose(input)
+    assert_eq(issues.length(), 1)
+    assert_true(issues[0].key == Some("Exec"))
+  }
+}

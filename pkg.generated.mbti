@@ -18,6 +18,8 @@ pub fn parse(String) -> Entry raise
 
 pub fn preview(Entry, String, Array[String], locale? : String, action? : String) -> Array[String] raise
 
+pub fn preview_all(Entry, String, Array[String], locale? : String, action? : String) -> Array[Array[String]] raise
+
 pub fn translations(Entry, String) -> Array[Translation] raise
 
 pub fn visibility(Entry, String) -> Visibility raise

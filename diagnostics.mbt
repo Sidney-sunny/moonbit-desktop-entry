@@ -119,7 +119,7 @@ fn Entry::check_exec(
   }
   self.require_key(issues, group, "Exec")
   if command is Some(value) && !value.trim().is_empty() {
-    ignore(expand(value, "Name", "file.desktop", None, [])) catch {
+    ignore(prepare_args(value, "Name", "file.desktop", None)) catch {
       Failure(message) => self.report(issues, group, "Exec", message)
     }
   }
@@ -169,6 +169,44 @@ fn Entry::check_actions(
 }
 
 ///|
+/// Only localestring and iconstring fields take locale suffixes. Leave
+/// unrecognized keys and vendor-specific groups alone.
+fn Entry::check_localizations(self : Entry, issues : Array[Diagnostic]) -> Unit {
+  for name, group in self.groups {
+    if name != "Desktop Entry" && !name.has_prefix("Desktop Action ") {
+      continue
+    }
+    for key in group.keys() {
+      guard key.split_once("[") is Some((base, _)) else { continue }
+      match base {
+        "Type"
+        | "Version"
+        | "NoDisplay"
+        | "Hidden"
+        | "OnlyShowIn"
+        | "NotShowIn"
+        | "DBusActivatable"
+        | "TryExec"
+        | "Exec"
+        | "Path"
+        | "Terminal"
+        | "Actions"
+        | "MimeType"
+        | "Categories"
+        | "Implements"
+        | "StartupNotify"
+        | "StartupWMClass"
+        | "URL"
+        | "PrefersNonDefaultGPU"
+        | "SingleMainWindow" =>
+          self.report(issues, name, key, "\{base} cannot be localized")
+        _ => ()
+      }
+    }
+  }
+}
+
+///|
 fn Entry::validate(self : Entry, issues : Array[Diagnostic]) -> Unit {
   let main = "Desktop Entry"
   let group = self.groups[main]
@@ -183,6 +221,7 @@ fn Entry::validate(self : Entry, issues : Array[Diagnostic]) -> Unit {
       Failure(message) => self.report(issues, main, key, message)
     }
   }
+  self.check_localizations(issues)
   self.check_filters(issues)
   if kind != "Link" && group.contains("URL") {
     self.report(issues, main, "URL", "URL requires Type=Link")

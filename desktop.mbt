@@ -221,88 +221,6 @@ pub fn parse(source : String) -> Entry raise {
 }
 
 ///|
-fn locales(locale : String) -> Array[String] {
-  let (name, modifier) = match locale.split_once("@") {
-    Some((n, m)) => (n.to_owned(), "@" + m.to_owned())
-    None => (locale, "")
-  }
-  let base = name.split(".").to_array()[0].to_owned()
-  let lang = base.split("_").to_array()[0].to_owned()
-  [base + modifier, base, lang + modifier, lang]
-}
-
-///|
-fn selected_key(
-  group : Map[String, String],
-  key : String,
-  locale : String,
-) -> String {
-  for candidate in locales(locale) {
-    let localized_name = "\{key}[\{candidate}]"
-    if group.contains(localized_name) {
-      return localized_name
-    }
-  }
-  key
-}
-
-///|
-pub fn localized(
-  group : Map[String, String],
-  key : String,
-  locale : String,
-) -> String? {
-  group.get(selected_key(group, key, locale))
-}
-
-///|
-/// One display string, with the source key selected after locale fallback.
-#derive(ToJson)
-pub struct Translation {
-  group : String
-  key : String
-  selected : String
-  exact : Bool
-  value : String
-}
-
-///|
-/// Report application and action labels in declaration order.
-pub fn translations(entry : Entry, locale : String) -> Array[Translation] raise {
-  let requested = locale_key(locale)
-  let info = inspect_entry(entry)
-  let result = []
-  let groups = ["Desktop Entry"]
-  if info.entry_type == "Application" {
-    for action in info.actions {
-      groups.push("Desktop Action " + action)
-    }
-  }
-  for name in groups {
-    let group = entry.groups[name]
-    let keys = if name == "Desktop Entry" {
-      ["Name", "GenericName", "Comment"]
-    } else {
-      ["Name"]
-    }
-    for key in keys {
-      if !group.contains(key) {
-        continue
-      }
-      let selected = selected_key(group, key, requested)
-      result.push(Translation::{
-        group: name,
-        key,
-        selected,
-        exact: selected == "\{key}[\{requested}]",
-        value: group[selected],
-      })
-    }
-  }
-  result
-}
-
-///|
 /// Menu decision for the supplied desktop names, with the first matching
 /// desktop and both filters. Hidden and NoDisplay take precedence.
 #derive(ToJson)
@@ -320,6 +238,11 @@ fn Entry::check_filters(self : Entry, issues : Array[Diagnostic]) -> Unit {
   for key in ["Hidden", "NoDisplay"] {
     ignore(flag(group, key)) catch {
       Failure(message) => self.report(issues, "Desktop Entry", key, message)
+    }
+  }
+  for key in ["OnlyShowIn", "NotShowIn"] {
+    if self.names(key).contains("") {
+      self.report(issues, "Desktop Entry", key, "empty desktop name")
     }
   }
   let deny = self.names("NotShowIn")

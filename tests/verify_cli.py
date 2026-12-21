@@ -10,6 +10,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 arguments = argparse.ArgumentParser(description=__doc__)
 arguments.add_argument("--binary", type=Path, help="test this native executable instead of the Wasm build")
+arguments.add_argument("--linux", action="store_true",
+                       help="also compare with GLib and desktop-file-validate")
 options = arguments.parse_args()
 if options.binary:
     BINARY = options.binary.resolve()
@@ -27,8 +29,10 @@ def process(*args, cwd=ROOT, data=b"", fail=False, errors=()):
         raise AssertionError((args, result.returncode,
                               result.stderr.decode("utf-8", "replace")[:700],
                               result.stdout.decode("utf-8", "replace")[:350]))
-    if errors:
+    if errors or (fail and result.stdout):
         assert result.returncode == 1, result.returncode
+    if result.stdout and fail:
+        assert not result.stderr, result.stderr
     for message in errors:
         assert message.encode("utf-8") in result.stderr, result.stderr
     return result.stdout
@@ -45,12 +49,30 @@ if not BINARY.is_file():
 from xdg.DesktopEntry import DesktopEntry
 
 
+def check_linux(*files):
+    if not options.linux:
+        return
+    from gi.repository import GLib
+
+    process("desktop-file-validate", *files)
+    for source in files:
+        keyfile = GLib.KeyFile()
+        keyfile.load_from_file(str(source), GLib.KeyFileFlags.KEEP_TRANSLATIONS)
+        for locale in ("zh_CN", "fr", "fr_CA", "de_DE"):
+            labels = json.loads(run("translations", source, locale))
+            for label in labels:
+                value = keyfile.get_locale_string(label["group"], label["key"], locale)
+                assert value == label["value"], (source, locale, label, value)
+
+
 path = ROOT / "examples/studio.desktop"
 reference = DesktopEntry(str(path))
 reference.validate()
 link = ROOT / "examples/spec.desktop"
 directory = ROOT / "examples/graphics.directory"
-assert run("check", path, link, directory).strip() == "OK"
+viewer = ROOT / "examples/viewer.desktop"
+assert run("check", path, link, directory, viewer).strip() == "OK"
+check_linux(path, link, directory, viewer)
 for fixture in [link, directory]:
     entry = DesktopEntry(str(fixture))
     if fixture == link:
@@ -81,6 +103,17 @@ localized = reference.content["Desktop Entry"]["Name[zh_CN]"]
 assert argv == ["sketch", "--icon", reference.getIcon(), "--title", localized, *names]
 assert json.loads(run("preview", path, "--action", "New")) == ["sketch", "--new"]
 assert json.loads(run("preview", path, "--", "--locale", "--"))[-2:] == ["--locale", "--"]
+assert json.loads(run("preview", path, "--all", "--locale", "zh_CN", "--", *names)) == [argv]
+assert json.loads(run("preview", viewer, "--locale", "fr_CA", "--all", "--", *names)) == [
+    ["paper-viewer", "--title=Visionneuse", "--file=" + name] for name in names
+]
+urls = ["file:///my%20art.pdf", "https://example.org/?id=%F"]
+assert json.loads(run("preview", viewer, "--all", "--action", "Open-URL", "--", *urls)) == [
+    ["paper-viewer", "--url=" + url] for url in urls
+]
+assert json.loads(run("preview", viewer, "--all", "--", "--all"))[0][-1] == "--file=--all"
+assert json.loads(run("translations", path, "zh_CN.UTF-8", "--missing", "--require-exact")) == []
+assert json.loads(run("translations", viewer, "fr", "--require-exact", "--missing")) == []
 for command, flags in [
     ("show", ["--locale", "fr", "--locale", "de"]),
     ("show", ["--desktop", "GNOME", "--desktop", "KDE"]),
@@ -90,6 +123,10 @@ for command, flags in [
     ("preview", ["--action", "New", "--action", "New"]),
     ("preview", ["--desktop", "GNOME"]),
     ("preview", ["--locale"]),
+    ("preview", ["--all", "--all"]),
+    ("translations", ["fr", "--missing", "--missing"]),
+    ("translations", ["fr", "--require-exact", "--require-exact"]),
+    ("translations", ["fr", "--other"]),
     ("unset", ["Comment", "--desktop", "XFCE"]),
 ]:
     assert run(command, path, *flags, fail=True) == ""
@@ -104,6 +141,7 @@ with tempfile.TemporaryDirectory(prefix="entry-") as temp:
     report = json.loads(run("translations", path2, "fr_CA.UTF-8"))
     assert report[0] == dict(group="Desktop Entry",key="Name",selected="Name[fr]",exact=False,value="Studio de dessin")
     assert report[-1]["group"] == "Desktop Action New" and report[-1]["selected"] == "Name"
+    assert json.loads(run("translations", path2, "fr_CA", "--require-exact", fail=True)) == report
     assert run("unset", path2, "Name", "--locale", "fr") == original
     action = run("set", path2, "Name", "Nouveau", "--action", "New", "--locale", "fr_CA")
     path2.write_bytes(action.encode())
@@ -111,6 +149,11 @@ with tempfile.TemporaryDirectory(prefix="entry-") as temp:
     localized.validate()
     assert localized.content["Desktop Action New"]["Name[fr_CA]"] == "Nouveau"
     assert json.loads(run("translations", path2, "fr_CA"))[-1]["exact"]
+    gaps = json.loads(run("translations", path2, "fr_CA", "--missing", "--require-exact", fail=True))
+    assert gaps == report[:-1]
+    assert json.loads(run("translations", path2, "fr_CA", "--missing")) == gaps
+    assert run("unset", path2, "Name", "--action", "New", "--locale", "fr_CA") == update
+    check_linux(path2)
     assert json.loads(run("preview", path2, "--locale", "fr_CA"))[-1] == "Studio de dessin"
     icon = run("set", path2, "Icon", "studio-fr", "--locale", "fr")
     path2.write_bytes(icon.encode())
@@ -157,4 +200,6 @@ with tempfile.TemporaryDirectory(prefix="entry-") as temp:
     assert run("check", bad, fail=True, errors=(
         "line 4: [Desktop Entry] Actions:", "line 5: [Desktop Entry] Exec:",
         "line 6: [Desktop Action New] Exec: missing Exec")) == ""
-print("PASS: Batch checks, PyXDG comparisons, metadata edits and previews passed.")
+print("PASS: Batch checks, PyXDG comparisons, translation gaps, edits and launch previews.")
+if options.linux:
+    print("PASS: desktop-file-validate and GLib locale comparisons.")

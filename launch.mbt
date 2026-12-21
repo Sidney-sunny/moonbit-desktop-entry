@@ -77,21 +77,39 @@ fn words(command : String) -> Array[String] raise Failure {
 }
 
 ///|
+/// Keep the input placeholder separate from literal text. This prevents a
+/// filename or a translated name containing a percent sign from being rescanned.
+priv enum Argument {
+  Text(String)
+  Single(String, String)
+  Multiple
+}
+
+///|
 fn expand_arg(
   word : String,
   name : String,
   path : String,
-) -> String raise Failure {
+) -> Argument? raise Failure {
   let out = StringBuilder()
+  let mut prefix = None
   let mut code = false
+  let mut removed = false
   for ch in word {
     if code {
       match ch {
         '%' => out.write_string("%")
         'c' => out.write_string(name)
         'k' => out.write_string(path)
-        'f' | 'F' | 'u' | 'U' | 'i' =>
-          raise Failure("use %\{ch} as a separate argument")
+        'f' | 'u' => {
+          guard prefix is None else {
+            raise Failure("use only one file or URL field code")
+          }
+          prefix = Some(out.to_string())
+          out.reset()
+        }
+        'F' | 'U' | 'i' => raise Failure("use %\{ch} as a separate argument")
+        'd' | 'D' | 'n' | 'N' | 'v' | 'm' => removed = true
         _ => raise Failure("unsupported Exec code %\{ch}")
       }
       code = false
@@ -102,48 +120,64 @@ fn expand_arg(
     }
   }
   guard !code else { raise Failure("trailing % in Exec") }
-  out.to_string()
-}
-
-///|
-fn required(group : Map[String, String], key : String) -> String raise Failure {
-  guard group.get(key) is Some(value) && !value.trim().is_empty() else {
-    raise Failure("missing \{key}")
+  match prefix {
+    Some(before) => Some(Single(before, out.to_string()))
+    None if removed && out.is_empty() => None
+    None => Some(Text(out.to_string()))
   }
-  value
 }
 
 ///|
-fn expand(
+fn prepare_args(
   command : String,
   name : String,
   path : String,
   icon : String?,
-  inputs : Array[String],
-) -> Array[String] raise Failure {
-  let result = []
+) -> Array[Argument] raise Failure {
+  let result : Array[Argument] = []
   let mut seen_input = false
-  for arg in words(command) {
-    match arg {
-      "%i" =>
-        if icon is Some(value) && value != "" {
-          result.push("--icon")
-          result.push(value)
+  for word in words(command) {
+    let arg = match word {
+      "%i" => {
+        if icon is Some(value) && !value.is_empty() {
+          result.push(Text("--icon"))
+          result.push(Text(value))
         }
-      "%f" | "%u" | "%F" | "%U" => {
-        guard !seen_input else {
-          raise Failure("use only one file or URL field code")
-        }
-        seen_input = true
-        if arg == "%F" || arg == "%U" {
-          for input in inputs {
-            result.push(input)
-          }
-        } else if !inputs.is_empty() {
-          result.push(inputs[0])
-        }
+        continue
       }
-      _ => result.push(expand_arg(arg, name, path))
+      "%F" | "%U" => Multiple
+      _ => {
+        guard expand_arg(word, name, path) is Some(token) else { continue }
+        token
+      }
+    }
+    if arg is (Single(_, _) | Multiple) {
+      guard !seen_input else {
+        raise Failure("use only one file or URL field code")
+      }
+      seen_input = true
+    }
+    result.push(arg)
+  }
+  result
+}
+
+///|
+fn render_args(
+  args : Array[Argument],
+  inputs : ArrayView[String],
+) -> Array[String] {
+  let result = []
+  for arg in args {
+    match arg {
+      Text(value) => result.push(value)
+      Multiple => result.append(inputs)
+      Single(before, after) =>
+        if inputs is [first, ..] {
+          result.push(before + first + after)
+        } else if !before.is_empty() || !after.is_empty() {
+          result.push(before + after)
+        }
     }
   }
   result
@@ -188,7 +222,35 @@ pub fn inspect_entry(
 }
 
 ///|
-/// Return the exact argument array for a launch preview. Never execute it.
+fn prepare_preview(
+  entry : Entry,
+  path : String,
+  locale : String,
+  action : String?,
+) -> Array[Argument] raise {
+  let info = inspect_entry(entry, locale~)
+  guard info.entry_type == "Application" else {
+    raise Failure("only applications can preview Exec")
+  }
+  let group = match action {
+    None => "Desktop Entry"
+    Some(id) => {
+      guard info.actions.contains(id) else {
+        raise Failure("unknown action: \{id}")
+      }
+      "Desktop Action " + id
+    }
+  }
+  guard entry.groups[group].get("Exec") is Some(command) else {
+    raise Failure("[\{group}] missing Exec (D-Bus activation only)")
+  }
+  // Like %c, %i refers to the application even for an action's Exec.
+  prepare_args(command, info.name, path, info.icon)
+}
+
+///|
+/// Preview one invocation. Single-file and single-URL placeholders take
+/// only the first input. No files or applications are opened.
 pub fn preview(
   entry : Entry,
   path : String,
@@ -196,21 +258,23 @@ pub fn preview(
   locale~ : String = "C",
   action? : String,
 ) -> Array[String] raise {
-  let info = inspect_entry(entry, locale~)
-  guard info.entry_type == "Application" else {
-    raise Failure("only applications can preview Exec")
+  render_args(prepare_preview(entry, path, locale, action), inputs)
+}
+
+///|
+/// Preview one invocation per input for %f or %u. All other commands,
+/// including launches without inputs, yield exactly one argument array.
+pub fn preview_all(
+  entry : Entry,
+  path : String,
+  inputs : Array[String],
+  locale~ : String = "C",
+  action? : String,
+) -> Array[Array[String]] raise {
+  let args = prepare_preview(entry, path, locale, action)
+  if !inputs.is_empty() && args.any(arg => arg is Single(_, _)) {
+    inputs.map(input => render_args(args, [input]))
+  } else {
+    [render_args(args, inputs)]
   }
-  let main = entry.groups["Desktop Entry"]
-  let group = match action {
-    None => main
-    Some(id) => {
-      guard info.actions.contains(id) else {
-        raise Failure("unknown action: \{id}")
-      }
-      entry.groups["Desktop Action " + id]
-    }
-  }
-  let command = required(group, "Exec")
-  // Like %c, %i refers to the application even for an action's Exec.
-  expand(command, info.name, path, info.icon, inputs)
 }
