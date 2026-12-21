@@ -1,66 +1,163 @@
 # MoonDesktopEntry · Linux 桌面入口检查与启动预览
 
-打包 Linux 应用时，可以先检查 `.desktop` 文件在不同桌面环境中是否可见，查看实际选中的语言、预览启动参数，再为应用或某个快捷动作补充翻译。所有操作均在文本上完成，不启动应用。
+打包应用时，为什么 GNOME 的菜单里能看到它，XFCE 却看不到？加拿大法语用户看到的是哪个快捷动作名？打开两张带空格的图纸，程序会收到几个参数？
 
-## 运行示例
+MoonDesktopEntry 用 MoonBit 读取 `.desktop` 和 `.directory` 文件，给出菜单判断、译文来源和启动参数。检查和编辑都在文本上进行，不会运行目标应用。
 
-模块 `Sidney-sunny/desktop_entry`。已用 MoonBit 1.0.0-rc1 验证 Wasm 与 Windows 原生后端。在项目根目录运行以下命令，输出重定向请使用新路径。
+[GitHub 源码](https://github.com/Sidney-sunny/moonbit-desktop-entry) · [Mooncakes 模块](https://mooncakes.io/docs/Sidney-sunny/desktop_entry) · [自动测试](https://github.com/Sidney-sunny/moonbit-desktop-entry/actions/workflows/test.yml)
+
+## 安装与运行
+
+安装 [MoonBit 工具链](https://www.moonbitlang.com/download/) 后，可从 Mooncakes 安装 `0.1.0` 的原生命令。编译需要本机 C 工具链。
 
 ```sh
-moon run cmd/main -- check examples/studio.desktop examples/spec.desktop examples/graphics.directory
-moon run cmd/main -- show examples/studio.desktop --locale zh_CN.UTF-8 --desktop GNOME
-moon run cmd/main -- show examples/studio.desktop --desktop XFCE
-moon run cmd/main -- preview examples/studio.desktop --locale zh_CN -- 'my art.svg' '图纸 2.svg'
-moon run cmd/main -- preview examples/studio.desktop --action New
-moon run cmd/main -- translations examples/studio.desktop zh_CN.UTF-8
-moon run cmd/main -- set examples/studio.desktop Name '绘图工坊' --locale zh_CN
-moon run cmd/main -- set examples/studio.desktop Name Nouveau --action New --locale fr_CA
-moon run cmd/main -- unset examples/studio.desktop Comment --locale zh_CN
+moon install Sidney-sunny/desktop_entry/cmd/desktop-entry@0.1.0
+desktop-entry --help
 ```
 
-`check` 可同时检查应用、链接和菜单目录。上面的三个样例都通过时，标准输出仅有一行 `OK`。如果某个文件无法读取或校验失败，命令会继续检查剩余文件，把各个失败路径和原因写入标准错误流，最后以状态码 `1` 退出。
+下文示例文件都在仓库的 [examples](https://github.com/Sidney-sunny/moonbit-desktop-entry/tree/main/examples) 目录中。在仓库根目录也可以直接用 Wasm 运行，把示例中的 `desktop-entry` 换成 `moon run cmd/main --` 即可。
 
-示例应用在 GNOME 下可见，中文名为“绘图工作室”。XFCE 未命中允许列表。预览中的 `my art.svg` 和 `图纸 2.svg` 各占一个参数，`New` 动作返回 `["sketch", "--new"]`。即使文件名以 `--` 开头，放在分隔符 `--` 后也会按原样传入预览。
+```sh
+moon run cmd/main -- check examples/studio.desktop examples/spec.desktop examples/graphics.directory examples/viewer.desktop
+```
 
-`translations` 分别列出应用名称、描述和动作名选用了哪个键。最后三条命令依次演示更新中文名称、新增加拿大法语动作名、移除中文描述。每次都读取原始示例，将完整新文件输出到标准输出。
+## 批量检查
 
-## 行为与边界
+```sh
+desktop-entry check examples/*.desktop examples/*.directory
+desktop-entry check --json examples/studio.desktop examples/spec.desktop
+```
 
-- 支持 Application、Link、Directory，检查分组、重复键、必填字段、常用布尔值和动作引用。`URL` 只用于链接，`Exec`、`Actions` 等启动设置只用于应用。菜单判断考虑 `Hidden`、`NoDisplay` 和桌面列表。
-- 同一组内的翻译必须有默认值，二者的书写顺序不限。以 `sr_RS.UTF-8@latin` 为例，查找顺序是 `sr_RS@latin`、`sr_RS`、`sr@latin`、`sr`，最后使用默认值。
-- `translations` 中 `selected` 是实际使用的键，`exact` 表示它是否精确匹配指定的地区。`--locale zh_CN.UTF-8` 在写入时使用 `zh_CN`。新增本地化键前应先提供默认值，删除默认值前须先删除它的所有翻译。
-- `set` 与 `unset` 仅修改 `Name`、`GenericName`、`Comment`、`Icon`。快捷动作支持 `Name` 和 `Icon`。必需的默认名称不能删除，`Exec` 等启动设置不能由编辑命令改写。改写保留其他键、注释、空行和原换行方式。请输出到新文件，避免重定向时清空输入。
-- 预览支持 `%c`、`%k`、`%i`、`%%` 及独立参数 `%f`、`%F`、`%u`、`%U`，以 JSON 数组返回。`%c` 和 `%i` 按指定区域选择应用名称和图标。双引号应包住整个参数，内部可以用 `%%` 表示百分号，不能放入 `%F` 等替换字段。调用方按字段要求传入文件名或 URI，本工具不代为转换。
-- 不会解析宿主机图标、检查 `TryExec` 的安装状态或连接 D-Bus。仅支持直接启动参数预览，不能替代完整的发行版打包检查。
+全部通过时，普通模式只输出一行 `OK`。若有文件无法读取或内容有误，命令会继续检查余下文件，把失败路径和原因写入标准错误，最后返回状态码 `1`。文件名以 `--` 开头时，可用 `check -- --example.desktop`。
 
-完整命令帮助可用 `moon run cmd/main -- --help` 查看。无效参数或输入返回非零退出码，错误写入标准错误流。
+`--json` 按输入顺序把每个文件的结果写到标准输出，失败时仍返回 `1`。例如，下面的链接缺少必填的 `URL`。
 
-## 如何验证
+```sh
+printf '[Desktop Entry]\nType=Link\nName=Site\n' | desktop-entry check --json -
+```
+
+```json
+[
+  {
+    "path": "-",
+    "ok": false,
+    "errors": [
+      {"line": 1, "group": "Desktop Entry", "key": "URL", "message": "missing URL"}
+    ]
+  }
+]
+```
+
+行号从 1 开始，缺失键指向所在组的标题。读取错误等无法定位的情况会省略相应字段。每份文件先收集语法错误，语法通过后再检查必填项、入口类型、布尔值、菜单规则、动作引用和启动参数。这样损坏的分组不会引发一串误报。
+
+## 查找菜单缺项
+
+```sh
+desktop-entry show examples/studio.desktop --locale zh_CN.UTF-8 --desktop GNOME
+desktop-entry show examples/studio.desktop --desktop XFCE
+desktop-entry show examples/studio.desktop --desktop XFCE:KDE
+```
+
+绘图工作室的 `OnlyShowIn=GNOME;KDE;` 对应以下结果。
+
+| 桌面环境 | 菜单显示 | `visibility.reason` | `matched_desktop` |
+| --- | --- | --- | --- |
+| GNOME | 是 | `OnlyShowIn` | GNOME |
+| XFCE | 否 | `no matching desktop` | 无 |
+| XFCE:KDE | 是 | `OnlyShowIn` | KDE |
+
+`Hidden` 和 `NoDisplay` 优先于桌面列表。随后按冒号分隔的桌面名称依次查找，第一次命中即决定结果。没有命中时，存在 `OnlyShowIn` 的条目默认不显示，其他条目默认显示。报告包含两份过滤列表，也会返回文件中存在的本地化名称、通用名、图标、说明和链接目标。
+
+## 查找并补齐翻译
+
+```sh
+desktop-entry translations examples/studio.desktop fr_CA
+desktop-entry set examples/studio.desktop Name Nouveau --action New --locale fr_CA > studio-fr.desktop
+desktop-entry translations studio-fr.desktop fr_CA --missing
+desktop-entry translations examples/studio.desktop zh_CN.UTF-8 --require-exact
+desktop-entry unset studio-fr.desktop Name --action New --locale fr_CA > restored.desktop
+```
+
+第一条命令里，`Desktop Action New` 选用默认的 `Name=New canvas`。补上 `Name[fr_CA]=Nouveau` 后，缺译报告只剩主组的名称和说明。默认动作名、中文译名和两条 `Exec` 都保持原样。
+
+- `translations` 列出主组的 `Name`、`GenericName`、`Comment` 以及各动作的 `Name`。只检查文件中存在的字段。`selected` 是实际使用的键，`exact` 表示键是否精确匹配请求的语言地区。
+- `--missing` 只列出发生回退或译文为空白的字段。`--require-exact` 在存在这些字段时返回 `1`，可以与 `--missing` 一起用于 CI。
+- 语言匹配忽略编码。请求 `sr_RS.UTF-8@latin` 时，依次尝试 `sr_RS@latin`、`sr_RS`、`sr@latin`、`sr`，最后使用默认值。编辑时 `zh_CN.UTF-8` 写作 `zh_CN`。
+- `set`、`unset` 可编辑上述文字字段及 `Icon`，动作只支持 `Name` 和 `Icon`。每组的翻译都要有同组默认值。默认名称不能删除，其他默认值须在删除所有对应翻译后才能移除。
+
+编辑命令会把完整文件写到标准输出，保留其他键、注释、空行和原换行方式。**请重定向到新文件**，以免 shell 先清空输入。所有命令均可用 `-` 读取 UTF-8 标准输入，每批只读一次。例如，可直接验证编辑结果。
+
+```sh
+desktop-entry set examples/studio.desktop Name '绘图工坊' --locale zh_CN | desktop-entry check -
+```
+
+## 预览启动参数
+
+```sh
+desktop-entry preview examples/studio.desktop --locale zh_CN -- 'my art.svg' '图纸 2.svg'
+```
+
+```json
+["sketch", "--icon", "applications-graphics", "--title", "绘图工作室", "my art.svg", "图纸 2.svg"]
+```
+
+`--` 以后的每个输入都按原样保留，即使内容是 `--locale` 或 `%c`。预览快捷动作时使用 `--action`。
+
+```sh
+desktop-entry preview examples/studio.desktop --action New
+desktop-entry preview examples/viewer.desktop --all -- a.pdf 'b c.pdf'
+```
+
+第二个示例中的 `--file=%f` 每次只接受一个文件。`--all` 会列出两次调用。
+
+```json
+[
+  ["paper-viewer", "--title=Paper Viewer", "--file=a.pdf"],
+  ["paper-viewer", "--title=Paper Viewer", "--file=b c.pdf"]
+]
+```
+
+| 占位符 | 预览规则 |
+| --- | --- |
+| `%f`、`%u` | 默认只取首个输入。加 `--all` 后每个输入产生一组参数，可以写在参数内部。 |
+| `%F`、`%U` | 每个输入各占一个参数，属于同一次调用。 |
+| `%c`、`%i` | 应用的本地化名称与图标。非空图标展开为 `--icon` 和图标值，空图标省略。 |
+| `%k`、`%%` | 输入文件路径和字面百分号。标准输入没有路径，`%k` 展开为空字符串。 |
+
+`--all` 始终返回数组的数组，无输入或没有单文件占位符时只返回一组。每条命令最多有一个文件或 URL 占位符。`%F`、`%U`、`%i` 要单独成参。双引号须包住整个参数，引号内可用 `%%`，不能使用替换字段。已废弃的 `%d`、`%D`、`%n`、`%N`、`%v`、`%m` 会被移除。
+
+调用方负责传入文件名或 URI。工具不下载文件、不查找图标、不检查 `TryExec` 的安装状态，也不连接 D-Bus。仅通过 D-Bus 激活且没有 `Exec` 的应用可通过校验，无法生成直接启动预览。
+
+## 在 MoonBit 代码中使用
+
+执行 `moon add Sidney-sunny/desktop_entry@0.1.0`，并将 `"Sidney-sunny/desktop_entry"` 加入包的 `moon.pkg` 导入列表。下例对字符串做检查，无需文件系统。
+
+```mbt
+test "inspect a desktop entry" {
+  let source = "[Desktop Entry]\nType=Application\nName=Draw\nExec=draw %F"
+  assert_true(@desktop_entry.diagnose(source).is_empty())
+  let entry = @desktop_entry.parse(source)
+  let info = @desktop_entry.inspect_entry(entry, desktop="GNOME")
+  assert_true(info.visibility.visible)
+  let args = @desktop_entry.preview(entry, "draw.desktop", ["my art.svg"])
+  assert_eq(args, ["draw", "my art.svg"])
+}
+```
+
+`diagnose` 返回诊断数组。`parse` 检查文件结构，`inspect_entry` 再检查语义。可用 `translations`、`preview_all` 和 `edit_metadata` 分别查询译文、生成多组参数和改写源文本。
+
+## 验证
 
 ```sh
 moon check --deny-warn
-moon test --deny-warn
+moon test --target wasm --deny-warn
+moon test --target native --deny-warn
 moon build --target wasm --deny-warn
 python tests/verify_cli.py
 ```
 
-验证脚本需要 Python 3 与 `pyxdg`，日常使用无需 Python。脚本核对批量报错、桌面筛选、语言回退、快捷动作和带空格的文件名。原生环境可另跑 `moon test --target native --deny-warn`。
+对照脚本需要 Python 3 和 PyXDG，工具本身无需 Python。用 `--binary` 指定原生程序路径。Linux 下加 `--linux`，可用 GLib 和 `desktop-file-validate` 复核样例及改写结果。Ubuntu 上的依赖和完整命令见 [工作流](https://github.com/Sidney-sunny/moonbit-desktop-entry/blob/main/.github/workflows/test.yml)。
 
-PyXDG 0.28 的 `validate()` 会错误地要求含 `URL` 的链接使用 `Type=URL`。脚本对链接直接核对 `getType()` 和 `getURL()`，对应用和目录调用 `validate()`。Linux 上可用以下命令独立检查全部样例。
+PyXDG 0.28 的 `validate()` 会错误地要求含 `URL` 的链接使用 `Type=URL`。脚本对链接直接核对 `getType()` 和 `getURL()`，对应用和目录调用 `validate()`。
 
-```sh
-desktop-file-validate examples/studio.desktop examples/spec.desktop examples/graphics.directory
-```
-
-要对照 Windows 原生可执行文件，可再运行以下两条命令。其他系统使用本机生成的可执行文件路径。
-
-```powershell
-moon build --target native --release --deny-warn
-python tests/verify_cli.py --binary ./_build/native/release/build/cmd/main/main.exe
-```
-
-## 参考与许可
-
-依据 [freedesktop.org Desktop Entry 规范](https://specifications.freedesktop.org/desktop-entry/latest-single/) 和 [Exec 字段规则](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html)。外部校验使用 [PyXDG](https://www.freedesktop.org/wiki/Software/pyxdg/)。
-
-主要逻辑由 MoonBit 实现，示例数据随仓库提供。项目采用 [Apache-2.0](LICENSE)。
+依据 [freedesktop.org Desktop Entry 规范](https://specifications.freedesktop.org/desktop-entry/latest-single/) 和 [Exec 字段规则](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html) 实现。项目采用 [Apache-2.0](LICENSE) 许可证。
