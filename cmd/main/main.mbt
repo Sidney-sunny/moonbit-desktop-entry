@@ -1,7 +1,7 @@
 ///|
 let usage =
   #|MoonDesktopEntry — inspect .desktop files without launching apps
-  #|  check FILE [FILE ...]
+  #|  check [--json] FILE [FILE ...]
   #|  show FILE [--locale LL_CC] [--desktop DESKTOP[:FALLBACK]]
   #|  preview FILE [--locale LL_CC] [--action NAME] [-- INPUT ...]
   #|  translations FILE LOCALE
@@ -31,14 +31,14 @@ fn parse_options(command : String, rest : ArrayView[String]) -> Options raise {
       break
     }
     guard options is [flag, value, .. tail] && !value.has_prefix("--") else {
-      fail("missing value for \{options[0]}")
+      raise Failure("missing value for \{options[0]}")
     }
     match flag {
       "--locale" if locale is None => locale = Some(value)
       "--desktop" if command == "show" && desktop is None =>
         desktop = Some(value)
       "--action" if command != "show" && action is None => action = Some(value)
-      _ => fail("invalid or duplicate option: \{flag}")
+      _ => raise Failure("invalid or duplicate option: \{flag}")
     }
     options = tail
   }
@@ -46,31 +46,50 @@ fn parse_options(command : String, rest : ArrayView[String]) -> Options raise {
 }
 
 ///|
+#derive(ToJson)
+priv struct FileReport {
+  path : String
+  ok : Bool
+  errors : Array[@desktop_entry.Diagnostic]
+}
+
+///|
 /// Check all inputs so packaging jobs see every failing path in a single run.
-async fn check_files(paths : ArrayView[String]) -> Unit {
+async fn check_files(paths : ArrayView[String], json~ : Bool) -> Unit {
   let mut failed = false
+  let reports : Array[FileReport] = []
   for path in paths {
-    try {
-      let entry = @desktop_entry.parse(@fs.read_text(path))
-      ignore(@desktop_entry.inspect_entry(entry))
-    } catch {
-      err => {
-        failed = true
-        @stdio.stderr.text.write("\{path}: \{err}\n")
+    let errors = @desktop_entry.diagnose(@fs.read_text(path)) catch {
+      err => [{ line: None, group: None, key: None, message: "\{err}", }]
+    }
+    let ok = errors.is_empty()
+    if !ok {
+      failed = true
+    }
+    if json {
+      reports.push({ path, ok, errors, })
+    } else {
+      for error in errors {
+        @stdio.stderr.text.write("\{path}: \{error}\n")
       }
     }
+  }
+  if json {
+    println(ToJson::to_json(reports).stringify(indent=2))
+  } else if !failed {
+    println("OK")
   }
   if failed {
     @env.exit(1)
   }
-  println("OK")
 }
 
 ///|
 async fn run(args : ArrayView[String]) -> Unit {
   match args {
     [] | ["--help"] | ["-h"] | ["help"] => println(usage)
-    ["check", _, ..] => check_files(args[1:])
+    ["check", "--json", _, ..] => check_files(args[2:], json=true)
+    ["check", path, ..] if path != "--json" => check_files(args[1:], json=false)
     ["translations", path, locale] => {
       let entry = @desktop_entry.parse(@fs.read_text(path))
       println(
@@ -81,7 +100,9 @@ async fn run(args : ArrayView[String]) -> Unit {
     }
     ["set" | "unset", path, key, .. rest] => {
       let (value, flags) = if args[0] == "set" {
-        guard rest is [new_value, .. tail] else { fail("set needs a value") }
+        guard rest is [new_value, .. tail] else {
+          raise Failure("set needs a value")
+        }
         (Some(new_value), tail)
       } else {
         (None, rest)
@@ -118,6 +139,10 @@ async fn run(args : ArrayView[String]) -> Unit {
 ///|
 async fn main {
   run(@env.args()[1:]) catch {
+    Failure(message) => {
+      @stdio.stderr.text.write(message + "\n")
+      @env.exit(1)
+    }
     err => {
       @stdio.stderr.text.write("\{err}\n")
       @env.exit(1)

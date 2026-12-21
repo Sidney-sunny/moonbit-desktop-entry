@@ -3,17 +3,19 @@ fn append_word(
   args : Array[String],
   token : Array[Char],
   quoted : Bool,
-) -> Unit raise {
+) -> Unit raise Failure {
   let word = String::from_array(token)
   if args.is_empty() && (word.is_empty() || word.contains_char('=')) {
-    fail("invalid executable")
+    raise Failure("invalid executable")
   }
   // Keep %% intact for expand_arg, but reject substitutions before losing
   // the distinction between quoted and unquoted arguments.
   if (quoted || args.is_empty()) &&
     word.contains_char('%') &&
     word.replace_all(old="%%", new="").contains_char('%') {
-    fail("field codes are not allowed in a quoted argument or executable")
+    raise Failure(
+      "field codes are not allowed in a quoted argument or executable",
+    )
   }
   args.push(word)
 }
@@ -21,7 +23,7 @@ fn append_word(
 ///|
 /// Tokenize after unescaping the desktop string, before expanding field codes.
 /// This is not a shell: quoting an argument never evaluates its contents.
-fn words(command : String) -> Array[String] raise {
+fn words(command : String) -> Array[String] raise Failure {
   let args = []
   let mut token : Array[Char] = []
   let mut quoted = false
@@ -30,7 +32,7 @@ fn words(command : String) -> Array[String] raise {
   for ch in command {
     if escaped {
       guard ch == '"' || ch == '\\' || ch == '$' || ch.to_int() == 96 else {
-        fail("invalid escape in Exec")
+        raise Failure("invalid escape in Exec")
       }
       token.push(ch)
       escaped = false
@@ -41,7 +43,7 @@ fn words(command : String) -> Array[String] raise {
       } else if ch == '\\' {
         escaped = true
       } else if ch == '$' || ch.to_int() == 96 {
-        fail("unescaped reserved character inside quotes")
+        raise Failure("unescaped reserved character inside quotes")
       } else {
         token.push(ch)
       }
@@ -52,28 +54,34 @@ fn words(command : String) -> Array[String] raise {
         closed = false
       }
     } else if closed {
-      fail("quotes must wrap an entire argument")
+      raise Failure("quotes must wrap an entire argument")
     } else if ch == '"' {
       guard token.is_empty() else {
-        fail("quotes must start at an argument boundary")
+        raise Failure("quotes must start at an argument boundary")
       }
       quoted = true
     } else if "'\\><~|&;$*?#()\r\n".contains_char(ch) || ch.to_int() == 96 {
-      fail("reserved character in Exec argument")
+      raise Failure("reserved character in Exec argument")
     } else {
       token.push(ch)
     }
   }
-  guard !quoted && !escaped else { fail("unterminated quoted argument") }
+  guard !quoted && !escaped else {
+    raise Failure("unterminated quoted argument")
+  }
   if closed || !token.is_empty() {
     append_word(args, token, closed)
   }
-  guard !args.is_empty() else { fail("missing executable") }
+  guard !args.is_empty() else { raise Failure("missing executable") }
   args
 }
 
 ///|
-fn expand_arg(word : String, name : String, path : String) -> String raise {
+fn expand_arg(
+  word : String,
+  name : String,
+  path : String,
+) -> String raise Failure {
   let out = StringBuilder()
   let mut code = false
   for ch in word {
@@ -82,8 +90,9 @@ fn expand_arg(word : String, name : String, path : String) -> String raise {
         '%' => out.write_string("%")
         'c' => out.write_string(name)
         'k' => out.write_string(path)
-        'f' | 'F' | 'u' | 'U' | 'i' => fail("use %\{ch} as a separate argument")
-        _ => fail("unsupported Exec code %\{ch}")
+        'f' | 'F' | 'u' | 'U' | 'i' =>
+          raise Failure("use %\{ch} as a separate argument")
+        _ => raise Failure("unsupported Exec code %\{ch}")
       }
       code = false
     } else if ch == '%' {
@@ -92,14 +101,14 @@ fn expand_arg(word : String, name : String, path : String) -> String raise {
       out.write_char(ch)
     }
   }
-  guard !code else { fail("trailing % in Exec") }
+  guard !code else { raise Failure("trailing % in Exec") }
   out.to_string()
 }
 
 ///|
-fn required(group : Map[String, String], key : String) -> String raise {
+fn required(group : Map[String, String], key : String) -> String raise Failure {
   guard group.get(key) is Some(value) && !value.trim().is_empty() else {
-    fail("missing \{key}")
+    raise Failure("missing \{key}")
   }
   value
 }
@@ -111,7 +120,7 @@ fn expand(
   path : String,
   icon : String?,
   inputs : Array[String],
-) -> Array[String] raise {
+) -> Array[String] raise Failure {
   let result = []
   let mut seen_input = false
   for arg in words(command) {
@@ -122,7 +131,9 @@ fn expand(
           result.push(value)
         }
       "%f" | "%u" | "%F" | "%U" => {
-        guard !seen_input else { fail("use only one file or URL field code") }
+        guard !seen_input else {
+          raise Failure("use only one file or URL field code")
+        }
         seen_input = true
         if arg == "%F" || arg == "%U" {
           for input in inputs {
@@ -143,6 +154,9 @@ fn expand(
 pub struct Summary {
   entry_type : String
   name : String
+  generic_name : String?
+  icon : String?
+  url : String?
   comment : String?
   visibility : Visibility
   actions : Array[String]
@@ -157,78 +171,19 @@ pub fn inspect_entry(
 ) -> Summary raise {
   let requested = locale_key(locale)
   let group = entry.groups["Desktop Entry"]
-  let kind = required(group, "Type")
-  let name = required(group, "Name")
-  if kind != "Link" && group.contains("URL") {
-    fail("URL requires Type=Link")
-  }
-  if kind == "Link" || kind == "Directory" {
-    for
-      key in [
-        "Exec", "TryExec", "Path", "Terminal", "Actions", "DBusActivatable", "StartupNotify",
-        "StartupWMClass", "PrefersNonDefaultGPU", "SingleMainWindow",
-      ] {
-      if group.contains(key) {
-        fail("\{key} requires Type=Application")
-      }
-    }
-  }
-  let dbus = flag(group, "DBusActivatable")
-  for
-    key in [
-      "Terminal", "NoDisplay", "Hidden", "StartupNotify", "PrefersNonDefaultGPU",
-      "SingleMainWindow",
-    ] {
-    ignore(flag(group, key))
-  }
-  let actions = names(group, "Actions")
-  let seen = Map([])
-  match kind {
-    "Application" => {
-      if !dbus || group.contains("Exec") {
-        ignore(
-          expand(
-            required(group, "Exec"),
-            name,
-            "file.desktop",
-            group.get("Icon"),
-            [],
-          ),
-        )
-      }
-      for action in actions {
-        guard !seen.contains(action) else {
-          fail("duplicate action: \{action}")
-        }
-        seen[action] = true
-        guard entry.groups.get("Desktop Action " + action) is Some(sub) else {
-          fail("missing action group for \{action}")
-        }
-        ignore(required(sub, "Name"))
-        if !dbus || sub.contains("Exec") {
-          ignore(
-            expand(
-              required(sub, "Exec"),
-              name,
-              "file.desktop",
-              group.get("Icon"),
-              [],
-            ),
-          )
-        }
-      }
-    }
-    "Link" => ignore(required(group, "URL"))
-    "Directory" => ()
-    _ => fail("unsupported Type: \{kind}")
-  }
+  let issues = []
+  entry.validate(issues)
+  reject_errors(issues)
   {
-    entry_type: kind,
-    name: localized(group, "Name", requested).unwrap_or(name),
+    entry_type: group["Type"],
+    name: localized(group, "Name", requested).unwrap_or(group["Name"]),
     comment: localized(group, "Comment", requested),
-    visibility: visibility(entry, desktop),
-    actions,
-    dbus,
+    generic_name: localized(group, "GenericName", requested),
+    icon: localized(group, "Icon", requested),
+    url: group.get("URL"),
+    visibility: entry.menu(desktop),
+    actions: entry.names("Actions").copy(),
+    dbus: group.get("DBusActivatable") == Some("true"),
   }
 }
 
@@ -243,17 +198,19 @@ pub fn preview(
 ) -> Array[String] raise {
   let info = inspect_entry(entry, locale~)
   guard info.entry_type == "Application" else {
-    fail("only applications can preview Exec")
+    raise Failure("only applications can preview Exec")
   }
   let main = entry.groups["Desktop Entry"]
   let group = match action {
     None => main
     Some(id) => {
-      guard info.actions.contains(id) else { fail("unknown action: \{id}") }
+      guard info.actions.contains(id) else {
+        raise Failure("unknown action: \{id}")
+      }
       entry.groups["Desktop Action " + id]
     }
   }
   let command = required(group, "Exec")
   // Like %c, %i refers to the application even for an action's Exec.
-  expand(command, info.name, path, localized(main, "Icon", locale), inputs)
+  expand(command, info.name, path, info.icon, inputs)
 }

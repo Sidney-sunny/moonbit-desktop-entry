@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub fn diagnose(String) -> Array[Diagnostic]
+
 pub fn edit_metadata(String, String, String?, locale? : String, action? : String) -> String raise
 
 pub fn inspect_entry(Entry, locale? : String, desktop? : String) -> Summary raise
@@ -23,14 +25,27 @@ pub fn visibility(Entry, String) -> Visibility raise
 // Errors
 
 // Types and methods
+#derive(@json.ToJson)
+pub(all) struct Diagnostic {
+  line : Int32?
+  group : String?
+  key : String?
+  message : String
+}
+pub impl Show for Diagnostic
+
 pub struct Entry {
   groups : Map[String, Map[String, String]]
+  // private fields
 }
 
 #derive(@json.ToJson)
 pub struct Summary {
   entry_type : String
   name : String
+  generic_name : String?
+  icon : String?
+  url : String?
   comment : String?
   visibility : Visibility
   actions : Array[String]
@@ -50,6 +65,9 @@ pub struct Translation {
 pub struct Visibility {
   visible : Bool
   reason : String
+  matched_desktop : String?
+  only_show_in : Array[String]
+  not_show_in : Array[String]
 }
 
 // Type aliases

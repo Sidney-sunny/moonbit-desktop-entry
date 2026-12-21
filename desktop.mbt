@@ -1,49 +1,55 @@
 ///|
-/// Preserve groups separately. An action can have its own Exec and localized Name.
+/// Groups contain decoded values. The parser also keeps source positions and
+/// list boundaries, which cannot be reconstructed after decoding an escaped ';'.
 pub struct Entry {
   groups : Map[String, Map[String, String]]
+  priv lines : Map[(String, String), Int32]
+  priv lists : Map[String, Array[String]]
 }
 
 ///|
-fn decode(value : String) -> String raise {
-  let output : Array[Char] = []
+fn decode(value : String, items : Array[String]?) -> String raise Failure {
+  let output = StringBuilder()
+  let item = StringBuilder()
   let mut escape = false
   for ch in value {
-    if escape {
-      let symbol = match ch {
+    if !escape && ch == '\\' {
+      escape = true
+      continue
+    }
+    let symbol = if escape {
+      match ch {
         's' => ' '
         'n' => '\n'
         't' => '\t'
         'r' => '\r'
         '\\' => '\\'
         ';' => ';'
-        _ => fail("unknown desktop escape \\\{ch}")
+        _ => raise Failure("unknown desktop escape \\\{ch}")
       }
-      output.push(symbol)
-      escape = false
-    } else if ch == '\\' {
-      escape = true
     } else {
-      output.push(ch)
+      ch
     }
+    if items is Some(parts) {
+      if !escape && ch == ';' {
+        parts.push(item.to_string())
+        item.reset()
+      } else {
+        item.write_char(symbol)
+      }
+    }
+    output.write_char(symbol)
+    escape = false
   }
-  guard !escape else { fail("trailing backslash") }
-  String::from_array(output)
+  guard !escape else { raise Failure("trailing backslash") }
+  if items is Some(parts) && !item.is_empty() {
+    parts.push(item.to_string())
+  }
+  output.to_string()
 }
 
 ///|
-fn valid_key(key : String) -> Bool {
-  let plain = match key.split_once("[") {
-    Some((name, tail)) => {
-      guard tail.has_suffix("]") &&
-        tail.length() > 1 &&
-        !tail[:tail.length() - 1].contains_any(chars="[] \t") else {
-        return false
-      }
-      name.to_owned()
-    }
-    None => key
-  }
+fn valid_identifier(plain : String) -> Bool {
   if plain.is_empty() {
     return false
   }
@@ -56,59 +62,162 @@ fn valid_key(key : String) -> Bool {
 }
 
 ///|
-pub fn parse(source : String) -> Entry raise {
-  let groups : Map[String, Map[String, String]] = Map([])
+fn check_key(key : String) -> Unit raise Failure {
+  let plain = match key.split_once("[") {
+    Some((name, tail)) => {
+      guard tail.strip_suffix("]") is Some(locale) else {
+        raise Failure("invalid localized key \{key}")
+      }
+      ignore(locale_key(locale.to_owned()))
+      name.to_owned()
+    }
+    None => key
+  }
+  guard valid_identifier(plain) else { raise Failure("invalid key \{key}") }
+}
+
+///|
+/// Recover at the next group header after a malformed or duplicate header.
+/// Never merge that group's assignments into the previous one.
+fn scan(source : String, issues : Array[Diagnostic]) -> Entry {
+  let entry : Entry = { groups: Map([]), lines: Map([]), lists: Map([]), }
   let mut current = ""
-  for i, raw in source.split("\n").to_array() {
+  let mut saw_header = false
+  let mut number = 0
+  for raw in source.split("\n") {
+    number += 1
     let line = raw.trim()
     if line.is_empty() || line.has_prefix("#") {
       continue
     }
     if line.has_prefix("[") {
+      current = ""
+      let first = !saw_header
+      saw_header = true
       guard line.has_suffix("]") && line.length() > 2 else {
-        fail("line \{i+1}: invalid group")
+        issues.push({
+          line: Some(number),
+          group: None,
+          key: None,
+          message: "invalid group",
+        })
+        continue
       }
       let name = line[1:line.length() - 1].to_owned()
-      for ch in name {
-        guard ch >= ' ' && ch <= '~' && ch != '[' && ch != ']' else {
-          fail("line \{i+1}: invalid group name")
-        }
+      guard name
+        .iter()
+        .all(ch => ch >= ' ' && ch <= '~' && ch != '[' && ch != ']') else {
+        issues.push({
+          line: Some(number),
+          group: None,
+          key: None,
+          message: "invalid group name",
+        })
+        continue
       }
-      guard !groups.contains(name) else {
-        fail("line \{i+1}: duplicate group \{name}")
+      if entry.groups.contains(name) {
+        entry.report(issues, name, "", "duplicate group \{name}", line=number)
+        continue
       }
-      if current.is_empty() && name != "Desktop Entry" {
-        fail("the first group must be [Desktop Entry]")
+      if first && name != "Desktop Entry" {
+        entry.report(
+          issues,
+          name,
+          "",
+          "the first group must be [Desktop Entry]",
+          line=number,
+        )
       }
       current = name
-      groups[name] = Map([])
+      entry.groups[name] = Map([])
+      entry.lines[(name, "")] = number
       continue
     }
-    guard !current.is_empty() && line.split_once("=") is Some((k, v)) else {
-      fail("line \{i+1}: expected a key in a group")
+    if current.is_empty() {
+      if !saw_header {
+        issues.push({
+          line: Some(number),
+          group: None,
+          key: None,
+          message: "expected [Desktop Entry] before keys",
+        })
+      }
+      continue
+    }
+    guard line.split_once("=") is Some((k, v)) else {
+      entry.report(
+        issues,
+        current,
+        "",
+        "expected a key=value assignment",
+        line=number,
+      )
+      continue
     }
     let key = k.trim().to_owned()
-    guard valid_key(key) && !groups[current].contains(key) else {
-      fail("line \{i+1}: invalid or duplicate key \{key}")
+    check_key(key) catch {
+      Failure(message) => {
+        entry.report(issues, current, key, message, line=number)
+        continue
+      }
     }
-    let value = decode(v.trim_start().to_owned()) catch {
-      err => fail("line \{i+1}: \{err}")
+    if entry.lines.contains((current, key)) {
+      let first = entry.lines[(current, key)]
+      entry.report(
+        issues,
+        current,
+        key,
+        "duplicate key \{key} (first on line \{first})",
+        line=number,
+      )
+      continue
     }
-    groups[current][key] = value
+    entry.lines[(current, key)] = number
+    let items = if current == "Desktop Entry" &&
+      key is ("OnlyShowIn" | "NotShowIn" | "Actions") {
+      Some([])
+    } else {
+      None
+    }
+    let value = decode(v.trim_start().to_owned(), items) catch {
+      Failure(message) => {
+        entry.report(issues, current, key, message)
+        continue
+      }
+    }
+    if items is Some(parts) {
+      entry.lists[key] = parts
+    }
+    entry.groups[current][key] = value
   }
-  guard groups.contains("Desktop Entry") else {
-    fail("missing [Desktop Entry]")
+  if !entry.groups.contains("Desktop Entry") && issues.is_empty() {
+    issues.push({
+      line: None,
+      group: None,
+      key: None,
+      message: "missing [Desktop Entry]",
+    })
   }
-  // A translation may appear before its default, but not in a different group.
-  for name, group in groups {
+  // Localized values may precede, but never replace, their default.
+  for name, group in entry.groups {
     for key in group.keys() {
       if key.split_once("[") is Some((base, _)) &&
-        !group.contains(base.to_owned()) {
-        fail("[\{name}]: \{key} requires a default \{base}")
+        !entry.lines.contains((name, base.to_owned())) {
+        entry.report(issues, name, key, "\{key} requires a default \{base}")
       }
     }
   }
-  { groups, }
+  entry
+}
+
+///|
+/// Parse syntax and locale keys. Use inspect_entry for semantic validation
+/// or diagnose to collect errors instead of stopping at the first one.
+pub fn parse(source : String) -> Entry raise {
+  let issues = []
+  let entry = scan(source, issues)
+  reject_errors(issues)
+  entry
 }
 
 ///|
@@ -194,59 +303,78 @@ pub fn translations(entry : Entry, locale : String) -> Array[Translation] raise 
 }
 
 ///|
-fn flag(group : Map[String, String], key : String) -> Bool raise {
-  match group.get(key) {
-    None | Some("false") => false
-    Some("true") => true
-    _ => fail("\{key} must be true or false")
-  }
-}
-
-///|
-fn names(group : Map[String, String], key : String) -> Array[String] {
-  group
-  .get(key)
-  .unwrap_or("")
-  .split(";")
-  .filter(s => !s.is_empty())
-  .map(s => s.to_owned())
-  .to_array()
-}
-
-///|
+/// Menu decision for the supplied desktop names, with the first matching
+/// desktop and both filters. Hidden and NoDisplay take precedence.
 #derive(ToJson)
 pub struct Visibility {
   visible : Bool
   reason : String
+  matched_desktop : String?
+  only_show_in : Array[String]
+  not_show_in : Array[String]
 }
 
 ///|
-/// Evaluate menu filters for a colon-separated XDG_CURRENT_DESKTOP.
-pub fn visibility(entry : Entry, desktop : String) -> Visibility raise {
-  let group = entry.groups["Desktop Entry"]
-  let allow = names(group, "OnlyShowIn")
-  let deny = names(group, "NotShowIn")
-  for id in allow {
-    if deny.contains(id) {
-      fail("desktop \{id} occurs in both OnlyShowIn and NotShowIn")
+fn Entry::check_filters(self : Entry, issues : Array[Diagnostic]) -> Unit {
+  let group = self.groups["Desktop Entry"]
+  for key in ["Hidden", "NoDisplay"] {
+    ignore(flag(group, key)) catch {
+      Failure(message) => self.report(issues, "Desktop Entry", key, message)
     }
   }
-  if flag(group, "Hidden") {
-    return { visible: false, reason: "Hidden", }
+  let deny = self.names("NotShowIn")
+  for id in self.names("OnlyShowIn") {
+    if !id.is_empty() && deny.contains(id) {
+      self.report(
+        issues,
+        "Desktop Entry",
+        "NotShowIn",
+        "desktop \{id} occurs in both OnlyShowIn and NotShowIn",
+      )
+    }
   }
-  if flag(group, "NoDisplay") {
-    return { visible: false, reason: "NoDisplay", }
+}
+
+///|
+fn Entry::menu(self : Entry, desktop : String) -> Visibility {
+  let group = self.groups["Desktop Entry"]
+  let only_show_in = self.names("OnlyShowIn").copy()
+  let not_show_in = self.names("NotShowIn").copy()
+  fn decision(
+    visible : Bool,
+    reason : String,
+    matched_desktop : String?,
+  ) -> Visibility {
+    { visible, reason, matched_desktop, only_show_in, not_show_in, }
+  }
+  for key in ["Hidden", "NoDisplay"] {
+    if group.get(key) == Some("true") {
+      return decision(false, key, None)
+    }
   }
   for item in desktop.split(":") {
-    if allow.contains(item.to_owned()) {
-      return { visible: true, reason: "OnlyShowIn", }
+    if item.is_empty() {
+      continue
     }
-    if deny.contains(item.to_owned()) {
-      return { visible: false, reason: "NotShowIn", }
+    let id = item.to_owned()
+    if only_show_in.contains(id) {
+      return decision(true, "OnlyShowIn", Some(id))
+    }
+    if not_show_in.contains(id) {
+      return decision(false, "NotShowIn", Some(id))
     }
   }
   if group.contains("OnlyShowIn") {
-    return { visible: false, reason: "no matching desktop", }
+    return decision(false, "no matching desktop", None)
   }
-  { visible: true, reason: "default", }
+  decision(true, "default", None)
+}
+
+///|
+/// Evaluate the menu rules alone for a colon-separated XDG_CURRENT_DESKTOP.
+pub fn visibility(entry : Entry, desktop : String) -> Visibility raise {
+  let issues = []
+  entry.check_filters(issues)
+  reject_errors(issues)
+  entry.menu(desktop)
 }

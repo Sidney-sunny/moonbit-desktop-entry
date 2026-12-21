@@ -1,0 +1,75 @@
+///|
+test "batch diagnostics include each independent semantic problem in file order" {
+  let input =
+    #|# package output
+    #|[Desktop Entry]
+    #|Type=Application
+    #|Exec=draw %Z
+    #|Terminal=1
+    #|Actions=Open;Missing;Open;
+    #|
+    #|[Desktop Action Open]
+    #|Name=Open file
+    #|Exec=draw %F %u
+    #|[Desktop Action Old]
+    #|Name=Forgotten
+  let issues = @desktop_entry.diagnose(input)
+  assert_eq(issues.map(d => d.line.unwrap_or(0)), [2, 4, 5, 6, 6, 10, 11])
+  assert_eq(issues.map(d => d.key.unwrap_or("")), [
+    "Name", "Exec", "Terminal", "Actions", "Actions", "Exec", "",
+  ])
+  assert_eq(issues[1].message, "unsupported Exec code %Z")
+  assert_eq(issues[3].message, "missing action group for Missing")
+  assert_eq(issues[4].message, "duplicate action: Open")
+  assert_true(issues[5].group == Some("Desktop Action Open"))
+  assert_true(issues[6].group == Some("Desktop Action Old"))
+}
+
+///|
+test "collect syntax errors without merging duplicate groups or inventing missing fields" {
+  let input = "[Desktop Entry]\r\nName=First\r\nName=Second\r\nName[fr_]=Bad\r\nComment[fr]=Orphan\r\n[Desktop Entry]\r\nComment=Wrong\r\n[bad[group]\r\nType=Directory\r\n[X-Other]\r\nBroken=\\q"
+  let issues = @desktop_entry.diagnose(input)
+  assert_eq(issues.map(d => d.line.unwrap_or(0)), [3, 4, 5, 6, 8, 11])
+  assert_eq(issues[0].message, "duplicate key Name (first on line 2)")
+  assert_true(issues[2].key == Some("Comment[fr]"))
+  assert_true(issues[5].group == Some("X-Other"))
+  assert_eq(
+    @desktop_entry.diagnose("# empty\n")[0].message,
+    "missing [Desktop Entry]",
+  )
+}
+
+///|
+test "action identifiers use key syntax and require a declaration" {
+  let input = "[Desktop Entry]\nType=Application\nName=App\nExec=app\nActions="
+  for ids in ["New;;Edit;", "two words;", "New_View;", "New\\;Edit;", ";"] {
+    let issues = @desktop_entry.diagnose(input + ids)
+    assert_true(
+      issues.any(e => e.message.contains("invalid action identifier")),
+    )
+  }
+  let valid = input + "View-2\n[Desktop Action View-2]\nName=Open\nExec=run"
+  assert_true(@desktop_entry.diagnose(valid).is_empty())
+  let orphan = "[Desktop Entry]\nType=Directory\nName=Folder\n[Desktop Action New]\nName=New"
+  assert_eq(@desktop_entry.diagnose(orphan).length(), 1)
+}
+
+///|
+test "validate application-only fields and report the URL against a Link header" {
+  for key in ["Categories", "Keywords", "MimeType"] {
+    let input = "[Desktop Entry]\nType=Link\nName=Website\n\{key}=item;\n"
+    let issues = @desktop_entry.diagnose(input)
+    assert_eq(issues.length(), 2)
+    assert_true(issues[0].line == Some(1) && issues[0].key == Some("URL"))
+    assert_true(issues[1].line == Some(4) && issues[1].key == Some(key))
+  }
+}
+
+///|
+test "a DBus-only action needs a label but no Exec" {
+  let input = "[Desktop Entry]\nType=Application\nName=App\nDBusActivatable=true\nActions=Open;\n[Desktop Action Open]\n"
+  let issues = @desktop_entry.diagnose(input)
+  assert_eq(issues.length(), 1)
+  assert_true(issues[0].key == Some("Name") && issues[0].line == Some(6))
+  assert_true(@desktop_entry.diagnose(input + "Name=Open").is_empty())
+}

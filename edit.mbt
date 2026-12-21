@@ -1,16 +1,16 @@
 ///|
 /// Only write locale keys that can be selected by localized(). The encoding
 /// part, if present, describes the caller's environment, not the UTF-8 key.
-fn locale_key(input : String) -> String raise {
+fn locale_key(input : String) -> String raise Failure {
   let (base, modifier) = match input.split_once("@") {
     Some((b, m)) => {
-      guard !m.is_empty() else { fail("empty locale modifier") }
+      guard !m.is_empty() else { raise Failure("empty locale modifier") }
       for c in m {
         guard c.is_ascii_alphabetic() ||
           c.is_ascii_digit() ||
           c == '-' ||
           c == '_' else {
-          fail("invalid locale modifier")
+          raise Failure("invalid locale modifier")
         }
       }
       (b.to_owned(), "@" + m.to_owned())
@@ -19,13 +19,13 @@ fn locale_key(input : String) -> String raise {
   }
   let stem = match base.split_once(".") {
     Some((language, encoding)) => {
-      guard !encoding.is_empty() else { fail("empty locale encoding") }
+      guard !encoding.is_empty() else { raise Failure("empty locale encoding") }
       for c in encoding {
         guard c.is_ascii_alphabetic() ||
           c.is_ascii_digit() ||
           c == '-' ||
           c == '_' else {
-          fail("invalid locale encoding")
+          raise Failure("invalid locale encoding")
         }
       }
       language.to_owned()
@@ -34,16 +34,16 @@ fn locale_key(input : String) -> String raise {
   }
   let parts = stem.split("_").to_array()
   guard parts.length() <= 2 && !parts[0].is_empty() else {
-    fail("invalid locale")
+    raise Failure("invalid locale")
   }
   for c in parts[0] {
-    guard c.is_ascii_alphabetic() else { fail("invalid language") }
+    guard c.is_ascii_alphabetic() else { raise Failure("invalid language") }
   }
   if parts.length() == 2 {
-    guard !parts[1].is_empty() else { fail("empty locale territory") }
+    guard !parts[1].is_empty() else { raise Failure("empty locale territory") }
     for c in parts[1] {
       guard c.is_ascii_alphabetic() || c.is_ascii_digit() else {
-        fail("invalid locale territory")
+        raise Failure("invalid locale territory")
       }
     }
   }
@@ -53,7 +53,7 @@ fn locale_key(input : String) -> String raise {
 ///|
 fn encode_metadata(value : String) -> String raise {
   guard !value.trim().is_empty() else {
-    fail("use unset to remove empty metadata")
+    raise Failure("use unset to remove empty metadata")
   }
   let chars = value.to_array()
   let out = StringBuilder()
@@ -66,7 +66,7 @@ fn encode_metadata(value : String) -> String raise {
       ' ' if i == 0 || i == chars.length() - 1 => out.write_string("\\s")
       _ => {
         guard ch.to_int() >= 32 && ch.to_int() != 127 else {
-          fail("invalid control character")
+          raise Failure("invalid control character")
         }
         out.write_char(ch)
       }
@@ -104,7 +104,7 @@ fn rewrite(
       continue
     }
     guard raw.split_once("=") is Some((left, right)) else {
-      fail("malformed assignment")
+      raise Failure("malformed assignment")
     }
     insert = next
     if next > stop {
@@ -135,8 +135,10 @@ fn rewrite(
       }
     }
   }
-  guard value is Some(replacement) else { fail("missing \{key} in [\{group}]") }
-  guard insert > 0 else { fail("empty group [\{group}]") }
+  guard value is Some(replacement) else {
+    raise Failure("missing \{key} in [\{group}]")
+  }
+  guard insert > 0 else { raise Failure("empty group [\{group}]") }
   let assignment = key + "=" + replacement
   if insert == source.length() && !source.has_suffix("\n") {
     return source + eol + assignment
@@ -159,16 +161,16 @@ pub fn edit_metadata(
   let group = match action {
     None => {
       guard ["Name", "GenericName", "Comment", "Icon"].contains(key) else {
-        fail("unsupported metadata key: \{key}")
+        raise Failure("unsupported metadata key: \{key}")
       }
       "Desktop Entry"
     }
     Some(id) => {
       guard info.entry_type == "Application" && info.actions.contains(id) else {
-        fail("unknown desktop action: \{id}")
+        raise Failure("unknown desktop action: \{id}")
       }
       guard key == "Name" || key == "Icon" else {
-        fail("actions support Name and Icon")
+        raise Failure("actions support Name and Icon")
       }
       "Desktop Action " + id
     }
@@ -177,10 +179,10 @@ pub fn edit_metadata(
   let target = match locale {
     None => {
       if value is None {
-        guard key != "Name" else { fail("Name is required") }
+        guard key != "Name" else { raise Failure("Name is required") }
         for existing in values.keys() {
           guard !existing.has_prefix(key + "[") else {
-            fail("remove localized values of \{key} first")
+            raise Failure("remove localized values of \{key} first")
           }
         }
       }
@@ -188,7 +190,7 @@ pub fn edit_metadata(
     }
     Some(ll) => {
       if value is Some(_) && !values.contains(key) {
-        fail("add a base \{key} first")
+        raise Failure("add a base \{key} first")
       }
       "\{key}[\{locale_key(ll)}]"
     }
@@ -204,7 +206,7 @@ pub fn edit_metadata(
   let updated = parse(result)
   ignore(inspect_entry(updated))
   guard updated.groups[group].get(target) == value else {
-    fail("metadata did not round trip")
+    raise Failure("metadata did not round trip")
   }
   result
 }

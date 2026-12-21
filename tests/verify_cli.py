@@ -62,6 +62,9 @@ for fixture in [link, directory]:
     summary = json.loads(run("show", fixture, "--locale", "zh_CN"))
     assert summary["entry_type"] == entry.getType()
     assert summary["name"] == entry.content["Desktop Entry"]["Name[zh_CN]"]
+    assert summary["icon"] == entry.getIcon()
+    if fixture == link:
+        assert summary["url"] == entry.getURL()
     assert run("preview", fixture, fail=True) == ""
 for desktop in ["GNOME", "KDE", "XFCE"]:
     summary = json.loads(run("show", path, "--desktop", desktop))
@@ -69,6 +72,9 @@ for desktop in ["GNOME", "KDE", "XFCE"]:
     assert summary["actions"] == reference.getActions()
     assert summary["visibility"]["visible"] == (desktop in reference.getOnlyShowIn())
     assert summary["name"] == reference.content["Desktop Entry"]["Name"]
+menu = json.loads(run("show", path, "--desktop", "XFCE:KDE:GNOME"))["visibility"]
+assert menu == dict(visible=True, reason="OnlyShowIn", matched_desktop="KDE",
+                    only_show_in=["GNOME", "KDE"], not_show_in=[])
 names = ["my file.svg", "图纸 2.svg", "%c"]
 argv = json.loads(run("preview", path, "--locale", "zh_CN.UTF-8", "--", *names))
 localized = reference.content["Desktop Entry"]["Name[zh_CN]"]
@@ -130,4 +136,25 @@ with tempfile.TemporaryDirectory(prefix="entry-") as temp:
     assert run("check", bad, path, missing, broken, fail=True,
                errors=(str(bad), "unterminated quoted argument", str(missing),
                        str(broken), "missing URL")) == ""
+    reports = json.loads(run("check", "--json", path, link, directory))
+    assert reports == [dict(path=str(p), ok=True, errors=[]) for p in (path, link, directory)]
+    bad.write_bytes(b"[Desktop Entry]\r\nName=Bad\r\nType=Application\r\n"
+                    b"Actions=New;Gone;\r\nExec=demo %Z\r\n[Desktop Action New]\r\nName=New")
+    inputs = (bad, path, missing, broken)
+    report = json.loads(run("check", "--json", *inputs, fail=True))
+    assert [item["path"] for item in report] == list(map(str, inputs))
+    assert [item["ok"] for item in report] == [False, True, False, False]
+    assert report[0]["errors"] == [
+        dict(line=4, group="Desktop Entry", key="Actions", message="missing action group for Gone"),
+        dict(line=5, group="Desktop Entry", key="Exec", message="unsupported Exec code %Z"),
+        dict(line=6, group="Desktop Action New", key="Exec", message="missing Exec"),
+    ]
+    assert report[2]["errors"][0]["message"]
+    assert report[3]["errors"] == [
+        dict(line=1, group="Desktop Entry", key="URL", message="missing URL")
+    ]
+    assert run("check", "--json", fail=True) == ""
+    assert run("check", bad, fail=True, errors=(
+        "line 4: [Desktop Entry] Actions:", "line 5: [Desktop Entry] Exec:",
+        "line 6: [Desktop Action New] Exec: missing Exec")) == ""
 print("PASS: Batch checks, PyXDG comparisons, metadata edits and previews passed.")

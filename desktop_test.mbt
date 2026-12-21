@@ -65,3 +65,49 @@ test "translations require a default in the same group in either order" {
     )
   }
 }
+
+///|
+test "show reports the first matching desktop and both decoded filters" {
+  let input =
+    #|[Desktop Entry]
+    #|Name=Folder
+    #|Type=Directory
+    #|OnlyShowIn=GNOME;A\;B;KDE;
+    #|NotShowIn=XFCE;Unity
+  let entry = @desktop_entry.parse(input)
+  let result = @desktop_entry.inspect_entry(entry, desktop=":Other:XFCE:GNOME")
+  assert_false(result.visibility.visible)
+  assert_true(result.visibility.matched_desktop == Some("XFCE"))
+  assert_eq(result.visibility.only_show_in, ["GNOME", "A;B", "KDE"])
+  assert_eq(result.visibility.not_show_in, ["XFCE", "Unity"])
+  assert_false(@desktop_entry.visibility(entry, "A:B").visible)
+  assert_true(@desktop_entry.visibility(entry, "A;B").visible)
+  let hidden = @desktop_entry.parse(input + "\nNoDisplay=true\nHidden=true")
+  let decision = @desktop_entry.visibility(hidden, "GNOME")
+  assert_false(decision.visible)
+  assert_eq(decision.reason, "Hidden")
+  assert_true(decision.matched_desktop is None)
+}
+
+///|
+test "show includes a link target and localized generic name and icon" {
+  let input = "[Desktop Entry]\nType=Link\nName=Site\nGenericName=Web\nGenericName[fr]=Page\nIcon=world\nIcon[fr_CA]=globe\nURL=https://example.org/"
+  let info = @desktop_entry.inspect_entry(
+    @desktop_entry.parse(input),
+    locale="fr_CA.UTF-8",
+  )
+  assert_true(info.url == Some("https://example.org/"))
+  assert_true(info.generic_name == Some("Page"))
+  assert_true(info.icon == Some("globe"))
+}
+
+///|
+test "conflicting rules fail checks and visibility even for hidden files" {
+  let input = "[Desktop Entry]\nType=Directory\nName=Tools\nHidden=true\nOnlyShowIn=GNOME;\nNotShowIn=GNOME;"
+  let entry = @desktop_entry.parse(input)
+  assert_true(
+    (Some(@desktop_entry.visibility(entry, "GNOME")) catch { _ => None })
+    is None,
+  )
+  assert_true(@desktop_entry.diagnose(input)[0].line == Some(6))
+}
