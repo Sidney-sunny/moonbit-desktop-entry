@@ -40,3 +40,8 @@ jobs:
         run: |
           moon build --target wasm --deny-warn
           /usr/bin/python3 tests/verify_cli.py --linux
+      - name: Verify the installed Linux command
+        run: |
+          mkdir -p "$RUNNER_TEMP/entry-bin"
+          moon install ./cmd/desktop-entry --bin "$RUNNER_TEMP/entry-bin"
+          /usr/bin/python3 tests/verify_cli.py --linux --binary "$RUNNER_TEMP/entry-bin/desktop-entry"

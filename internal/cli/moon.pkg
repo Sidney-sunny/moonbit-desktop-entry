@@ -1,0 +1,7 @@
+import {
+  "Sidney-sunny/desktop_entry",
+  "moonbitlang/core/env",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/io",
+}

@@ -1,0 +1,5 @@
+import {
+  "Sidney-sunny/desktop_entry/internal/cli",
+}
+
+pkgtype(kind: "executable")

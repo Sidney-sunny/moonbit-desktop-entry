@@ -8,8 +8,8 @@ repository = "https://github.com/Sidney-sunny/moonbit-desktop-entry"
 
 license = "Apache-2.0"
 
-description = "Inspect localized freedesktop application entries and preview launch arguments."
+description = "Validate freedesktop entries, inspect menu visibility and translations, preview Exec arguments and edit labels."
 
-keywords = [ "freedesktop", "desktop-entry", "cli" ]
+keywords = [ "freedesktop", "desktop-entry", "cli", "localization" ]
 
 preferred_target = "wasm"

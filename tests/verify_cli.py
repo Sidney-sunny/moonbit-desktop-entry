@@ -130,7 +130,32 @@ for command, flags in [
     ("unset", ["Comment", "--desktop", "XFCE"]),
 ]:
     assert run(command, path, *flags, fail=True) == ""
+# A pipeline must transmit the entry verbatim, even without a final newline.
+original_bytes = path.read_bytes().replace(b"\n", b"\r\n").rstrip(b"\r\n")
+updated = run("set", "-", "Name", "Nouveau", "--action", "New", "--locale", "fr_CA",
+              data=original_bytes).encode()
+assert updated == original_bytes + b"\r\nName[fr_CA]=Nouveau"
+assert run("check", "-", viewer, data=updated).strip() == "OK"
+assert json.loads(run("translations", "-", "fr_CA", data=updated))[-1]["exact"]
+assert json.loads(run("show", "-", "--locale", "zh_CN", data=updated))["name"] == "绘图工作室"
+assert run("unset", "-", "Name", "--action", "New", "--locale", "fr_CA",
+           data=updated).encode() == original_bytes
+assert json.loads(run("preview", "-", data=b"[Desktop Entry]\nType=Application\nName=Demo\nExec=app %k")) == ["app", ""]
+assert run("check", "--json", "--json", path, fail=True) == ""
+assert run("check", "--unknown", path, fail=True) == ""
+assert run("check", "--", path).strip() == "OK"
+mixed = json.loads(run("check", "--json", "-", "-", viewer, data=b"\xff", fail=True))
+assert [item["ok"] for item in mixed] == [False, False, True]
+assert "UTF-8" in mixed[0]["errors"][0]["message"]
+assert "only be read once" in mixed[1]["errors"][0]["message"]
+blank = b"[Desktop Entry]\nName=Folder\nType=Directory\nName[fr]=\n"
+labels = json.loads(run("translations", "-", "fr", "--missing", "--require-exact",
+                        data=blank, fail=True))
+assert len(labels) == 1 and labels[0]["exact"] and labels[0]["value"] == ""
 with tempfile.TemporaryDirectory(prefix="entry-") as temp:
+    literal = Path(temp) / "--json"
+    literal.write_bytes(original_bytes)
+    assert run("check", "--", "--json", cwd=temp).strip() == "OK"
     path2 = Path(temp) / "localized.desktop"
     original = path.read_bytes().decode("utf-8")
     update = run("set", path, "Name", "Studio de dessin", "--locale", "fr")

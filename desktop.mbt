@@ -13,6 +13,9 @@ fn decode(value : String, items : Array[String]?) -> String raise Failure {
   let item = StringBuilder()
   let mut escape = false
   for ch in value {
+    if (ch.to_int() < 32 && ch != '\t') || ch.to_int() == 127 {
+      raise Failure("invalid control character in value")
+    }
     if !escape && ch == '\\' {
       escape = true
       continue

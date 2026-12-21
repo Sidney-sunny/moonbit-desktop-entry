@@ -55,9 +55,13 @@ fn rewrite(
       raise Failure("malformed assignment")
     }
     insert = next
-    if next > stop {
-      eol = if raw.has_suffix("\r") { "\r\n" } else { "\n" }
+    // At EOF the preceding separator may belong to a comment or header.
+    let crlf = if next > stop {
+      raw.has_suffix("\r")
+    } else {
+      source[:start].has_suffix("\r\n")
     }
+    eol = if crlf { "\r\n" } else { "\n" }
     if left.trim() != key[:] {
       continue
     }
@@ -71,11 +75,7 @@ fn rewrite(
       }
       None => {
         let begin = if next == stop && start > 0 {
-          if source[:start].has_suffix("\r\n") {
-            start - 2
-          } else {
-            start - 1
-          }
+          start - eol.length()
         } else {
           start
         }

@@ -111,3 +111,36 @@ test "conflicting rules fail checks and visibility even for hidden files" {
   )
   assert_true(@desktop_entry.diagnose(input)[0].line == Some(6))
 }
+
+///|
+test "reject broken headers, malformed escapes, controls and incomplete assignments" {
+  let bad = "[Desktop Entry]\nName=Editor\\\nNot a key\nExec=draw\u0000arg\nType=Application\n[Bad"
+  let issues = @desktop_entry.diagnose(bad)
+  assert_eq(issues.map(issue => issue.line.unwrap_or(0)), [2, 3, 4, 6])
+  assert_eq(issues[0].message, "trailing backslash")
+  assert_eq(issues[2].message, "invalid control character in value")
+  let invalid = @desktop_entry.diagnose(
+    "[Desktop Entry]\nType=Other\nName=App\nHidden=yes\nNoDisplay=1",
+  )
+  assert_eq(invalid.map(issue => issue.key.unwrap_or("")), [
+    "Type", "Hidden", "NoDisplay",
+  ])
+}
+
+///|
+test "reject malformed locale fragments and preserve alternate script labels" {
+  let input = "[Desktop Entry]\nName=Base\nType=Directory\n"
+  for identifier in ["fr@bad!", "de.UTF.8", "en_G!", "en_", "en--GB", "sr_RS@"] {
+    let issues = @desktop_entry.diagnose(input + "Name[\{identifier}]=Test")
+    assert_eq(issues.length(), 1)
+    assert_true(issues[0].line == Some(4))
+  }
+  let entry = @desktop_entry.parse(
+    input + "Name[sr@latin2]=Latin\nName[x-test]=Marker",
+  )
+  assert_eq(
+    @desktop_entry.inspect_entry(entry, locale="sr_RS.UTF-8@latin2").name,
+    "Latin",
+  )
+  assert_eq(@desktop_entry.inspect_entry(entry, locale="x-test").name, "Marker")
+}

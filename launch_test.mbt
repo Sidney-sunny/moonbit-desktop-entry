@@ -191,3 +191,36 @@ test "embedded fields share the one-input rule with standalone fields" {
     assert_true(issues[0].key == Some("Exec"))
   }
 }
+
+///|
+test "desktop escaping precedes Exec quoting and never evaluates shell syntax" {
+  let input =
+    #|[Desktop Entry]
+    #|Type=Application
+    #|Name=Escape
+    #|Exec=tool "a\\\\b" "say \\"hi\\"" "\\$HOME" "\\`echo hi\\`" "a;b"
+  let entry = @desktop_entry.parse(input)
+  assert_eq(@desktop_entry.preview(entry, "", []), [
+    "tool", "a\\b", "say \"hi\"", "$HOME", "`echo hi`", "a;b",
+  ])
+  assert_true(
+    (Some(@desktop_entry.preview_all(entry, "", [], action="Missing")) catch {
+      _ => None
+    })
+    is None,
+  )
+}
+
+///|
+test "reject invalid executables, partial quotes, and unescaped shell markers" {
+  let base = "[Desktop Entry]\nType=Application\nName=App\nExec="
+  for
+    command in [
+      "\"\"", "x=y run", "app \"quoted\"suffix", "app prefix\"quoted\"", "app \"$HOME\"",
+      "app \"\\\\q\"", "app ~", "app x > y",
+    ] {
+    let issues = @desktop_entry.diagnose(base + command)
+    assert_eq(issues.length(), 1)
+    assert_true(issues[0].key == Some("Exec"))
+  }
+}

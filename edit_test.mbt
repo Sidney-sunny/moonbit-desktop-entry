@@ -139,3 +139,45 @@ test "report exactly which key supplied the value for each group" {
   assert_eq(selected[1].value, "Canvas")
   assert_true(@desktop_entry.translations(entry, "fr")[0].exact)
 }
+
+///|
+test "preserve mixed endings and avoid leaving a final newline after undo" {
+  let input = "# Header\r\n[Desktop Entry]\nType=Directory\r\nName=Folder\n# comment\r\nX-Custom=untouched"
+  let changed = @desktop_entry.edit_metadata(input, "Comment", Some("one\rtwo"))
+  assert_eq(changed, input + "\r\nComment=one\\rtwo")
+  assert_eq(@desktop_entry.edit_metadata(changed, "Comment", None), input)
+  let lf = "[Desktop Entry]\nName=Site\nType=Link\nURL=https://example.org/"
+  let edited = @desktop_entry.edit_metadata(
+    lf,
+    "Name",
+    Some("Web"),
+    locale="fr",
+  )
+  assert_eq(@desktop_entry.edit_metadata(edited, "Name", None, locale="fr"), lf)
+}
+
+///|
+test "reject missing target, blank values and unsupported action keys" {
+  for value in ["", "  ", "Value\u0000After", "Bad\u007f"] {
+    assert_true(
+      (Some(@desktop_entry.edit_metadata(sample, "Name", Some(value))) catch {
+        _ => None
+      })
+      is None,
+    )
+  }
+  assert_true(
+    (Some(@desktop_entry.edit_metadata(sample, "Comment", None)) catch {
+      _ => None
+    })
+    is None,
+  )
+  assert_true(
+    (Some(
+      @desktop_entry.edit_metadata(sample, "Comment", Some("No"), action="New"),
+    ) catch {
+      _ => None
+    })
+    is None,
+  )
+}
