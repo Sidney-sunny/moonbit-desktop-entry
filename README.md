@@ -8,14 +8,14 @@ MoonDesktopEntry 用 MoonBit 读取 `.desktop` 和 `.directory` 文件，给出�
 
 ## 安装与运行
 
-安装 [MoonBit 工具链](https://www.moonbitlang.com/download/) 后，可从 Mooncakes 安装 `0.1.0` 的原生命令。编译需要本机 C 工具链。
+安装 [MoonBit 工具链](https://www.moonbitlang.com/download/) 后，可从 Mooncakes 安装 `0.1.1` 的原生命令。编译需要本机 C 工具链。
 
 ```sh
-moon install Sidney-sunny/desktop_entry/cmd/desktop-entry@0.1.0
+moon install Sidney-sunny/desktop_entry/cmd/desktop-entry@0.1.1
 desktop-entry --help
 ```
 
-下文示例文件都在仓库的 [examples](https://github.com/Sidney-sunny/moonbit-desktop-entry/tree/main/examples) 目录中。图标来源诊断是 `0.1.0` 之后新增的功能。要使用当前源码，可在仓库根目录执行 `moon install ./cmd/desktop-entry`，或把示例中的 `desktop-entry` 换成 `moon run cmd/main --` 直接用 Wasm 运行。
+下文示例文件都在仓库的 [examples](https://github.com/Sidney-sunny/moonbit-desktop-entry/tree/main/examples) 目录中。从 `0.1.1` 起，`translations` 会分别报告主组和快捷动作的图标来源。要使用当前源码，可在仓库根目录执行 `moon install ./cmd/desktop-entry`，或把示例中的 `desktop-entry` 换成 `moon run cmd/main --` 直接用 Wasm 运行。
 
 ```sh
 moon run cmd/main -- check examples/studio.desktop examples/spec.desktop examples/graphics.directory examples/viewer.desktop
@@ -142,7 +142,7 @@ desktop-entry preview examples/viewer.desktop --all -- a.pdf 'b c.pdf'
 
 ## 在 MoonBit 代码中使用
 
-执行 `moon add Sidney-sunny/desktop_entry@0.1.0`，并将 `"Sidney-sunny/desktop_entry"` 加入包的 `moon.pkg` 导入列表。下例对字符串做检查，无需文件系统。
+执行 `moon add Sidney-sunny/desktop_entry@0.1.1`，并将 `"Sidney-sunny/desktop_entry"` 加入包的 `moon.pkg` 导入列表。下例对字符串做检查，无需文件系统。
 
 ```mbt
 test "inspect a desktop entry" {
