@@ -101,7 +101,7 @@ pub fn localized(
 }
 
 ///|
-/// One display string, with the source key selected after locale fallback.
+/// A label or icon and its source key after locale fallback.
 #derive(ToJson)
 pub struct Translation {
   group : String
@@ -112,7 +112,9 @@ pub struct Translation {
 }
 
 ///|
-/// Report application and action labels in declaration order.
+/// Report main display fields followed by declared actions in Actions order.
+/// Each group's Icon is resolved independently, even for actions whose
+/// Exec uses the main application's icon for %i.
 pub fn translations(entry : Entry, locale : String) -> Array[Translation] raise {
   let requested = locale_key(locale)
   let info = inspect_entry(entry)
@@ -126,9 +128,9 @@ pub fn translations(entry : Entry, locale : String) -> Array[Translation] raise 
   for name in groups {
     let group = entry.groups[name]
     let keys = if name == "Desktop Entry" {
-      ["Name", "GenericName", "Comment"]
+      ["Name", "GenericName", "Comment", "Icon"]
     } else {
-      ["Name"]
+      ["Name", "Icon"]
     }
     for key in keys {
       if !group.contains(key) {

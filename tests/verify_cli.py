@@ -59,10 +59,10 @@ def check_linux(*files):
         keyfile = GLib.KeyFile()
         keyfile.load_from_file(str(source), GLib.KeyFileFlags.KEEP_TRANSLATIONS)
         for locale in ("zh_CN", "fr", "fr_CA", "de_DE"):
-            labels = json.loads(run("translations", source, locale))
-            for label in labels:
-                value = keyfile.get_locale_string(label["group"], label["key"], locale)
-                assert value == label["value"], (source, locale, label, value)
+            fields = json.loads(run("translations", source, locale))
+            for field in fields:
+                value = keyfile.get_locale_string(field["group"], field["key"], locale)
+                assert value == field["value"], (source, locale, field, value)
 
 
 path = ROOT / "examples/studio.desktop"
@@ -85,6 +85,11 @@ for fixture in [link, directory]:
     assert summary["entry_type"] == entry.getType()
     assert summary["name"] == entry.content["Desktop Entry"]["Name[zh_CN]"]
     assert summary["icon"] == entry.getIcon()
+    fields = json.loads(run("translations", fixture, "zh_CN"))
+    assert [field for field in fields if field["key"] == "Icon"] == [
+        dict(group="Desktop Entry", key="Icon", selected="Icon", exact=False, value=entry.getIcon())
+    ]
+    assert json.loads(run("translations", fixture, "zh_CN", "--missing", "--require-exact")) == []
     if fixture == link:
         assert summary["url"] == entry.getURL()
     assert run("preview", fixture, fail=True) == ""
@@ -152,6 +157,20 @@ blank = b"[Desktop Entry]\nName=Folder\nType=Directory\nName[fr]=\n"
 labels = json.loads(run("translations", "-", "fr", "--missing", "--require-exact",
                         data=blank, fail=True))
 assert len(labels) == 1 and labels[0]["exact"] and labels[0]["value"] == ""
+# When only an action localizes its icon, the main icon remains shared.
+localized_action = (b"[Desktop Entry]\nType=Application\nName=App\nName[fr]=Appli\n"
+                    b"Icon=shared\nExec=app\nActions=New;\n[Desktop Action New]\n"
+                    b"Name=New\nName[fr]=Nouveau\nIcon=canvas\nIcon[de]=leinwand\nExec=app --new\n")
+action_gap = json.loads(run("translations", "-", "fr", "--missing", "--require-exact",
+                            data=localized_action, fail=True))
+assert action_gap == [dict(group="Desktop Action New", key="Icon", selected="Icon",
+                           exact=False, value="canvas")]
+assert json.loads(run("translations", "-", "fr", "--missing", "--require-exact",
+                      data=localized_action + b"Icon[fr]=toile\n")) == []
+blank_icon = json.loads(run("translations", "-", "fr", "--missing", "--require-exact",
+                            data=localized_action + b"Icon[fr]=\n", fail=True))
+assert blank_icon == [dict(group="Desktop Action New", key="Icon", selected="Icon[fr]",
+                           exact=True, value="")]
 with tempfile.TemporaryDirectory(prefix="entry-") as temp:
     literal = Path(temp) / "--json"
     literal.write_bytes(original_bytes)
@@ -175,7 +194,7 @@ with tempfile.TemporaryDirectory(prefix="entry-") as temp:
     assert localized.content["Desktop Action New"]["Name[fr_CA]"] == "Nouveau"
     assert json.loads(run("translations", path2, "fr_CA"))[-1]["exact"]
     gaps = json.loads(run("translations", path2, "fr_CA", "--missing", "--require-exact", fail=True))
-    assert gaps == report[:-1]
+    assert gaps == [row for row in report if row["group"] == "Desktop Entry" and row["key"] != "Icon"]
     assert json.loads(run("translations", path2, "fr_CA", "--missing")) == gaps
     assert run("unset", path2, "Name", "--action", "New", "--locale", "fr_CA") == update
     check_linux(path2)
@@ -184,7 +203,21 @@ with tempfile.TemporaryDirectory(prefix="entry-") as temp:
     path2.write_bytes(icon.encode())
     expected_icon = DesktopEntry(str(path2)).content["Desktop Entry"]["Icon[fr]"]
     assert json.loads(run("preview", path2, "--locale", "fr_CA"))[1:3] == ["--icon", expected_icon]
+    assert json.loads(run("show", path2, "--locale", "fr_CA"))["icon"] == expected_icon
+    icon_gap = dict(group="Desktop Entry", key="Icon", selected="Icon[fr]", exact=False,
+                    value=expected_icon)
+    assert json.loads(run("translations", path2, "fr_CA", "--missing")) == gaps + [icon_gap]
     assert run("unset", path2, "Icon", "--locale", "fr") == action
+    base_icon = run("set", path2, "Icon", "document-new", "--action", "New")
+    action_icon = run("set", "-", "Icon", "canvas-ca", "--action", "New", "--locale", "fr_CA",
+                      data=base_icon.encode())
+    path2.write_bytes(action_icon.encode())
+    icons = [row for row in json.loads(run("translations", path2, "fr_CA.UTF-8")) if row["key"] == "Icon"]
+    assert icons == [icon_gap, dict(group="Desktop Action New", key="Icon", selected="Icon[fr_CA]",
+                                  exact=True, value="canvas-ca")]
+    assert json.loads(run("translations", path2, "fr_CA", "--missing")) == gaps + [icon_gap]
+    assert run("unset", path2, "Icon", "--locale", "fr_CA", "--action", "New") == base_icon
+    check_linux(path2)
     assert run("set", path, "Name", "二号", "--locale", "zh_CN") == original.replace("绘图工作室","二号")
     for params in [("unset",path,"Name"), ("set",path,"Exec","other"),
                    ("unset",path,"Comment"), ("set",path,"Name","X","--locale","fr","--locale","de"),

@@ -10,7 +10,8 @@ let usage =
   #|Use - for FILE to read UTF-8 from stdin. In a batch, use it only once.
   #|check --json reports every path, including read errors. Failures exit 1.
   #|preview --all returns one argv per input for %f or %u, one argv otherwise.
-  #|--missing lists fallback or blank labels. --require-exact exits 1 for either.
+  #|--missing lists fallback or blank fields. --require-exact exits 1 for either.
+  #|Icons appear in the report. Only groups with localized icons require them.
   #|Display keys: Name, GenericName, Comment, Icon. Actions allow Name and Icon.
   #|set and unset write the updated document to stdout. They never launch Exec.
 
@@ -151,11 +152,17 @@ async fn dispatch(args : ArrayView[String]) -> Unit {
         }
       }
       let entry = @desktop_entry.parse(read_source(path))
-      let labels = @desktop_entry.translations(entry, locale)
-      let gaps = labels.filter(label => {
-        !label.exact || label.value.trim().is_empty()
+      let fields = @desktop_entry.translations(entry, locale)
+      let gaps = fields.filter(field => {
+        // A shared icon needs no translation. Once a group provides a
+        // localized variant, check its fallback and blank values like text.
+        if field.key == "Icon" &&
+          !entry.groups[field.group].keys().any(key => key.has_prefix("Icon[")) {
+          return false
+        }
+        !field.exact || field.value.trim().is_empty()
       })
-      let report = if missing { gaps } else { labels }
+      let report = if missing { gaps } else { fields }
       println(ToJson::to_json(report).stringify(indent=2))
       if require_exact && !gaps.is_empty() {
         @env.exit(1)

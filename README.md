@@ -15,7 +15,7 @@ moon install Sidney-sunny/desktop_entry/cmd/desktop-entry@0.1.0
 desktop-entry --help
 ```
 
-下文示例文件都在仓库的 [examples](https://github.com/Sidney-sunny/moonbit-desktop-entry/tree/main/examples) 目录中。在仓库根目录也可以直接用 Wasm 运行，把示例中的 `desktop-entry` 换成 `moon run cmd/main --` 即可。
+下文示例文件都在仓库的 [examples](https://github.com/Sidney-sunny/moonbit-desktop-entry/tree/main/examples) 目录中。图标来源诊断是 `0.1.0` 之后新增的功能。要使用当前源码，可在仓库根目录执行 `moon install ./cmd/desktop-entry`，或把示例中的 `desktop-entry` 换成 `moon run cmd/main --` 直接用 Wasm 运行。
 
 ```sh
 moon run cmd/main -- check examples/studio.desktop examples/spec.desktop examples/graphics.directory examples/viewer.desktop
@@ -80,10 +80,22 @@ desktop-entry unset studio-fr.desktop Name --action New --locale fr_CA > restore
 
 第一条命令里，`Desktop Action New` 选用默认的 `Name=New canvas`。补上 `Name[fr_CA]=Nouveau` 后，缺译报告只剩主组的名称和说明。默认动作名、中文译名和两条 `Exec` 都保持原样。
 
-- `translations` 列出主组的 `Name`、`GenericName`、`Comment` 以及各动作的 `Name`。只检查文件中存在的字段。`selected` 是实际使用的键，`exact` 表示键是否精确匹配请求的语言地区。
-- `--missing` 只列出发生回退或译文为空白的字段。`--require-exact` 在存在这些字段时返回 `1`，可以与 `--missing` 一起用于 CI。
+- `translations` 列出主组的 `Name`、`GenericName`、`Comment`、`Icon`，以及各快捷动作的 `Name` 和 `Icon`。只列出文件中存在的字段。`selected` 是实际使用的键，`exact` 表示键是否精确匹配请求的语言地区。
+- `--missing` 只列出发生回退或值为空白的字段。`--require-exact` 在存在这些字段时返回 `1`，可以与 `--missing` 一起用于 CI。只有默认 `Icon` 的组共用同一图标，完整报告会列出它，缺译检查会跳过它。某组存在 `Icon[语言]` 时，该组的图标参与缺译检查。
 - 语言匹配忽略编码。请求 `sr_RS.UTF-8@latin` 时，依次尝试 `sr_RS@latin`、`sr_RS`、`sr@latin`、`sr`，最后使用默认值。编辑时 `zh_CN.UTF-8` 写作 `zh_CN`。
 - `set`、`unset` 可编辑上述文字字段及 `Icon`，动作只支持 `Name` 和 `Icon`。每组的翻译都要有同组默认值。默认名称不能删除，其他默认值须在删除所有对应翻译后才能移除。
+
+例如，为应用添加法语图标后，查看加拿大法语环境选中了哪个键。
+
+```sh
+desktop-entry set examples/studio.desktop Icon studio-fr --locale fr | desktop-entry translations - fr_CA
+```
+
+图标对应的记录如下。快捷动作的图标在自己的组中查找，供菜单显示。预览动作的 `Exec` 时，`%i` 仍展开为应用图标。
+
+```json
+{"group":"Desktop Entry","key":"Icon","selected":"Icon[fr]","exact":false,"value":"studio-fr"}
+```
 
 编辑命令会把完整文件写到标准输出，保留其他键、注释、空行和原换行方式。**请重定向到新文件**，以免 shell 先清空输入。所有命令均可用 `-` 读取 UTF-8 标准输入，每批只读一次。例如，可直接验证编辑结果。
 
