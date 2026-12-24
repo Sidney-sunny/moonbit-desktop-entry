@@ -8,25 +8,58 @@ MoonDesktopEntry 用 MoonBit 读取 `.desktop` 和 `.directory` 文件，给出�
 
 ## 安装与运行
 
-安装 [MoonBit 工具链](https://www.moonbitlang.com/download/) 后，可从 Mooncakes 安装 `0.1.1` 的原生命令。编译需要本机 C 工具链。
+安装 [MoonBit 工具链](https://www.moonbitlang.com/download/) 后，可从 Mooncakes 安装 `0.2.0` 的原生命令。编译需要本机 C 工具链。
 
 ```sh
-moon install Sidney-sunny/desktop_entry/cmd/desktop-entry@0.1.1
+moon install Sidney-sunny/desktop_entry/cmd/desktop-entry@0.2.0
 desktop-entry --help
 ```
 
-下文示例文件都在仓库的 [examples](https://github.com/Sidney-sunny/moonbit-desktop-entry/tree/main/examples) 目录中。从 `0.1.1` 起，`translations` 会分别报告主组和快捷动作的图标来源。要使用当前源码，可在仓库根目录执行 `moon install ./cmd/desktop-entry`，或把示例中的 `desktop-entry` 换成 `moon run cmd/main --` 直接用 Wasm 运行。
+下文示例文件都在仓库的 [examples](https://github.com/Sidney-sunny/moonbit-desktop-entry/tree/v0.2.0/examples) 目录中。要使用当前源码，可在仓库根目录执行 `moon install ./cmd/desktop-entry`，或把示例中的 `desktop-entry` 换成 `moon run cmd/main --` 直接用 Wasm 运行。
 
 ```sh
-moon run cmd/main -- check examples/studio.desktop examples/spec.desktop examples/graphics.directory examples/viewer.desktop
+moon run cmd/main -- check --recursive examples
 ```
+
+## 打包前检查译文和菜单
+
+用 `audit` 一次检查多个地区和桌面环境。至少指定一个 `--locale` 或 `--desktop`。重复选项可分别检查多个目标，单个 `--desktop XFCE:KDE` 则表示一个按顺序匹配的会话。
+
+```sh
+desktop-entry audit --recursive --locale zh_CN --locale fr_CA --desktop GNOME --desktop XFCE examples
+```
+
+报告会先列出每个文件的缺译和菜单判断。比如 `viewer.desktop` 的 `Name[fr_CA] <- Name[fr] (line 4, fallback)` 表示加拿大法语用户看到的是第 4 行的法语名称。最后给出汇总。
+
+```text
+Files 4 | Failed 0 | Invalid 0
+  zh_CN  9/9 exact
+  fr_CA  0/9 exact
+  GNOME  4 visible, 0 hidden
+  XFCE  3 visible, 1 hidden
+```
+
+只有精确匹配且非空白的译文才计入 `exact`。共用图标不计入分母。示例中的 9 个加拿大法语字段都发生了回退，XFCE 隐藏了绘图工作室。默认情况下，这些情况只会出现在报告中。
+
+要在 CI 中要求所有入口都有完整的中文译文且在 GNOME 可见，可运行以下命令。
+
+```sh
+desktop-entry audit --recursive --locale zh_CN --require-exact --desktop GNOME --require-visible --json examples
+```
+
+- `--require-exact` 要求所有指定地区的译文精确匹配且非空白。`--require-visible` 要求每个指定会话都能看到该入口。任一要求未满足时，命令在输出完整报告后返回 `1`。
+- `--json` 输出 `summary` 和按输入顺序排列的 `files`。每项包含 `path`、`ok`、`errors`、`locales` 和 `desktops`。`locales[].gaps` 给出目标键、实际选用的键、行号、值和原因。原因分为 `blank`（空白）、`fallback`（其他地区或语言）和 `default`（默认值）。
+- `summary.failed` 统计所有未通过的输入，其中 `invalid` 统计无法读取、无法解析或校验失败的输入。这些输入始终导致退出码为 `1`，并从译文和菜单统计中排除。
 
 ## 批量检查
 
 ```sh
 desktop-entry check examples/*.desktop examples/*.directory
+desktop-entry check --recursive examples
 desktop-entry check --json examples/studio.desktop examples/spec.desktop
 ```
+
+`check` 和 `audit` 都支持 `--recursive`，可混用目录、文件和标准输入 `-`。目录内按文件名排序、深度优先扫描，只选取 `.desktop` 和 `.directory` 普通文件，跳过扫描途中遇到的符号链接和特殊文件。显式指定的普通文件不受扩展名限制。指定的目录中没有匹配文件时会报错，避免空目录误通过检查。
 
 全部通过时，普通模式只输出一行 `OK`。若有文件无法读取或内容有误，命令会继续检查余下文件，把失败路径和原因写入标准错误，最后返回状态码 `1`。文件名以 `--` 开头时，可用 `check -- --example.desktop`。
 
@@ -142,7 +175,7 @@ desktop-entry preview examples/viewer.desktop --all -- a.pdf 'b c.pdf'
 
 ## 在 MoonBit 代码中使用
 
-执行 `moon add Sidney-sunny/desktop_entry@0.1.1`，并将 `"Sidney-sunny/desktop_entry"` 加入包的 `moon.pkg` 导入列表。下例对字符串做检查，无需文件系统。
+执行 `moon add Sidney-sunny/desktop_entry@0.2.0`，并将 `"Sidney-sunny/desktop_entry"` 加入包的 `moon.pkg` 导入列表。下例对字符串做检查，无需文件系统。
 
 ```mbt
 test "inspect a desktop entry" {
@@ -157,6 +190,25 @@ test "inspect a desktop entry" {
 ```
 
 `diagnose` 返回诊断数组。`parse` 检查文件结构，`inspect_entry` 再检查语义。可用 `translations`、`preview_all` 和 `edit_metadata` 分别查询译文、生成多组参数和改写源文本。
+
+批量处理时可复用一个 `AuditPlan`。每次 `inspect` 只解析和校验一份文本。下面的入口语法正确，但法语回退使严格检查失败，报告仍保留可见性和译文来源。
+
+```mbt
+test "audit a directory label" {
+  let plan = @desktop_entry.AuditPlan::new(
+    locales=["zh_CN", "fr_CA"],
+    desktops=["GNOME", "XFCE"],
+    require_exact=true,
+  )
+  let source = "[Desktop Entry]\nType=Directory\nName=Tools\nName[zh_CN]=工具\nName[fr]=Outils"
+  let report = plan.inspect(source)
+  assert_true(report.errors.is_empty())
+  assert_false(report.ok)
+  assert_eq(report.locales[0].exact, 1)
+  assert_eq(report.locales[1].gaps[0].selected, "Name[fr]")
+  assert_true(report.desktops[1].visible)
+}
+```
 
 ## 验证
 
