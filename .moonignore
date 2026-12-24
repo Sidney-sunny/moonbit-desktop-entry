@@ -6,3 +6,4 @@
 moon-local.ps1
 bisect.coverage
 AGENTS.md
+tests/__pycache__/

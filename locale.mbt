@@ -117,16 +117,26 @@ pub struct Translation {
 /// Exec uses the main application's icon for %i.
 pub fn translations(entry : Entry, locale : String) -> Array[Translation] raise {
   let requested = locale_key(locale)
-  let info = inspect_entry(entry)
+  let issues = []
+  entry.validate(issues)
+  reject_errors(issues)
+  entry.display_fields(requested)
+}
+
+///|
+/// Use only after validation. A multi-locale audit validates Exec and
+/// action references once, independently of the number of locales.
+fn Entry::display_fields(
+  self : Entry,
+  requested : String,
+) -> Array[Translation] {
   let result = []
   let groups = ["Desktop Entry"]
-  if info.entry_type == "Application" {
-    for action in info.actions {
-      groups.push("Desktop Action " + action)
-    }
+  for action in self.names("Actions") {
+    groups.push("Desktop Action " + action)
   }
   for name in groups {
-    let group = entry.groups[name]
+    let group = self.groups[name]
     let keys = if name == "Desktop Entry" {
       ["Name", "GenericName", "Comment", "Icon"]
     } else {
@@ -147,4 +157,31 @@ pub fn translations(entry : Entry, locale : String) -> Array[Translation] raise 
     }
   }
   result
+}
+
+///|
+fn Translation::shared_icon(self : Translation, entry : Entry) -> Bool {
+  self.key == "Icon" &&
+  entry.groups.get(self.group) is Some(group) &&
+  !group.keys().any(key => key.has_prefix("Icon["))
+}
+
+///|
+/// Check a field against its originating entry. Shared icons need no
+/// translation. A blank exact value still counts as a gap.
+pub fn Translation::is_gap(self : Translation, entry : Entry) -> Bool {
+  !self.shared_icon(entry) && self.gap_reason() is Some(_)
+}
+
+///|
+fn Translation::gap_reason(self : Translation) -> String? {
+  if self.value.trim().is_empty() {
+    Some("blank")
+  } else if self.exact {
+    None
+  } else if self.key == self.selected {
+    Some("default")
+  } else {
+    Some("fallback")
+  }
 }

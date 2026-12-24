@@ -27,6 +27,28 @@ pub fn visibility(Entry, String) -> Visibility raise
 // Errors
 
 // Types and methods
+pub struct AuditPlan {
+  // private fields
+}
+pub fn AuditPlan::inspect(Self, String) -> AuditReport
+pub fn AuditPlan::new(locales? : Array[String], desktops? : Array[String], require_exact? : Bool, require_visible? : Bool) -> Self raise Failure
+
+#derive(@json.ToJson)
+pub struct AuditReport {
+  ok : Bool
+  errors : Array[Diagnostic]
+  locales : Array[LocaleCoverage]
+  desktops : Array[DesktopCheck]
+}
+
+#derive(@json.ToJson)
+pub struct DesktopCheck {
+  desktop : String
+  visible : Bool
+  reason : String
+  matched_desktop : String?
+}
+
 #derive(@json.ToJson)
 pub(all) struct Diagnostic {
   line : Int32?
@@ -39,6 +61,15 @@ pub impl Show for Diagnostic
 pub struct Entry {
   groups : Map[String, Map[String, String]]
   // private fields
+}
+
+#derive(@json.ToJson)
+pub struct LocaleCoverage {
+  locale : String
+  name : String
+  exact : Int32
+  total : Int32
+  gaps : Array[TranslationGap]
 }
 
 #derive(@json.ToJson)
@@ -60,6 +91,17 @@ pub struct Translation {
   key : String
   selected : String
   exact : Bool
+  value : String
+}
+pub fn Translation::is_gap(Self, Entry) -> Bool
+
+#derive(@json.ToJson)
+pub struct TranslationGap {
+  group : String
+  target : String
+  selected : String
+  line : Int32
+  reason : String
   value : String
 }
 

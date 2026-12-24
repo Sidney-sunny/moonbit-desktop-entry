@@ -7,6 +7,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from verify_audit import verify_audit
+
 ROOT = Path(__file__).resolve().parents[1]
 arguments = argparse.ArgumentParser(description=__doc__)
 arguments.add_argument("--binary", type=Path, help="test this native executable instead of the Wasm build")
@@ -258,6 +260,7 @@ with tempfile.TemporaryDirectory(prefix="entry-") as temp:
     assert run("check", bad, fail=True, errors=(
         "line 4: [Desktop Entry] Actions:", "line 5: [Desktop Entry] Exec:",
         "line 6: [Desktop Action New] Exec: missing Exec")) == ""
-print("PASS: Batch checks, PyXDG comparisons, translation gaps, edits and launch previews.")
+verify_audit(run, ROOT / "examples")
+print("PASS: Batch checks, audits, recursive discovery, PyXDG, translation gaps, edits and launch previews.")
 if options.linux:
     print("PASS: desktop-file-validate and GLib locale comparisons.")

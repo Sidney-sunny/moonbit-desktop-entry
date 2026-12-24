@@ -1,7 +1,9 @@
 ///|
 let usage =
   #|MoonDesktopEntry — inspect .desktop files without launching apps
-  #|  check [--json] [--] FILE [FILE ...]
+  #|  check [--recursive] [--json] [--] PATH [PATH ...]
+  #|  audit [--locale LL_CC]... [--desktop DESKTOP[:FALLBACK]]...
+  #|        [--require-exact] [--require-visible] [--recursive] [--json] [--] PATH ...
   #|  show FILE [--locale LL_CC] [--desktop DESKTOP[:FALLBACK]]
   #|  preview FILE [--all] [--locale LL_CC] [--action NAME] [-- INPUT ...]
   #|  translations FILE LOCALE [--missing] [--require-exact]
@@ -9,6 +11,9 @@ let usage =
   #|  unset FILE KEY [--locale LL_CC] [--action NAME]
   #|Use - for FILE to read UTF-8 from stdin. In a batch, use it only once.
   #|check --json reports every path, including read errors. Failures exit 1.
+  #|--recursive scans directories for .desktop and .directory files, skipping links.
+  #|audit needs a locale or desktop. Repeat either option to compare targets.
+  #|--require-visible fails if any requested session hides a valid entry.
   #|preview --all returns one argv per input for %f or %u, one argv otherwise.
   #|--missing lists fallback or blank fields. --require-exact exits 1 for either.
   #|Icons appear in the report. Only groups with localized icons require them.
@@ -72,75 +77,10 @@ async fn read_source(path : String) -> String {
 }
 
 ///|
-#derive(ToJson)
-priv struct FileReport {
-  path : String
-  ok : Bool
-  errors : Array[@desktop_entry.Diagnostic]
-}
-
-///|
-/// Check all inputs so packaging jobs see every failing path in a single run.
-async fn check_files(paths : ArrayView[String], json~ : Bool) -> Unit {
-  let mut failed = false
-  let reports : Array[FileReport] = []
-  let mut used_stdin = false
-  for path in paths {
-    let errors = try {
-      if path == "-" {
-        guard !used_stdin else { raise Failure("stdin can only be read once") }
-        used_stdin = true
-      }
-      @desktop_entry.diagnose(read_source(path))
-    } catch {
-      Failure(message) => [{ line: None, group: None, key: None, message, }]
-      err => [{ line: None, group: None, key: None, message: "\{err}", }]
-    }
-    let ok = errors.is_empty()
-    if !ok {
-      failed = true
-    }
-    if json {
-      reports.push({ path, ok, errors, })
-    } else {
-      for error in errors {
-        @stdio.stderr.text.write("\{path}: \{error}\n")
-      }
-    }
-  }
-  if json {
-    println(ToJson::to_json(reports).stringify(indent=2))
-  } else if !failed {
-    println("OK")
-  }
-  if failed {
-    @env.exit(1)
-  }
-}
-
-///|
 async fn dispatch(args : ArrayView[String]) -> Unit {
   match args {
     [] | ["--help"] | ["-h"] | ["help"] => println(usage)
-    ["check", .. rest] => {
-      let (json, paths) = match rest {
-        ["--json", .. tail] => (true, tail)
-        _ => (false, rest)
-      }
-      let paths = match paths {
-        ["--", .. tail] => tail
-        _ => {
-          for path in paths {
-            if path.has_prefix("--") {
-              raise Failure("invalid option \{path} (use -- before file names)")
-            }
-          }
-          paths
-        }
-      }
-      guard !paths.is_empty() else { raise Failure("check needs a file") }
-      check_files(paths, json~)
-    }
+    ["check" | "audit", .. rest] => run_batch(parse_batch(args[0], rest))
     ["translations", path, locale, .. flags] => {
       let mut missing = false
       let mut require_exact = false
@@ -153,15 +93,7 @@ async fn dispatch(args : ArrayView[String]) -> Unit {
       }
       let entry = @desktop_entry.parse(read_source(path))
       let fields = @desktop_entry.translations(entry, locale)
-      let gaps = fields.filter(field => {
-        // A shared icon needs no translation. Once a group provides a
-        // localized variant, check its fallback and blank values like text.
-        if field.key == "Icon" &&
-          !entry.groups[field.group].keys().any(key => key.has_prefix("Icon[")) {
-          return false
-        }
-        !field.exact || field.value.trim().is_empty()
-      })
+      let gaps = fields.filter(field => field.is_gap(entry))
       let report = if missing { gaps } else { fields }
       println(ToJson::to_json(report).stringify(indent=2))
       if require_exact && !gaps.is_empty() {

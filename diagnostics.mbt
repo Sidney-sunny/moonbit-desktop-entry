@@ -71,13 +71,19 @@ fn reject_errors(issues : Array[Diagnostic]) -> Unit raise Failure {
 /// Collect all syntax errors, then check semantics if the document parsed.
 /// Results follow the input order. An empty array means validation succeeded.
 pub fn diagnose(source : String) -> Array[Diagnostic] {
+  let (_, issues) = validate_source(source)
+  issues
+}
+
+///|
+fn validate_source(source : String) -> (Entry, Array[Diagnostic]) {
   let issues = []
   let entry = scan(source, issues)
   if issues.is_empty() {
     entry.validate(issues)
   }
   sort_issues(issues)
-  issues
+  (entry, issues)
 }
 
 ///|
