@@ -15,11 +15,15 @@ fn input_error(err : Error) -> String {
 }
 
 ///|
-/// A trailing slash can make lstat follow the last directory symlink.
+/// A trailing slash or /. can make lstat follow the last directory symlink.
 /// Leave filesystem roots and intermediate components intact.
 fn root_for_stat(path : String) -> String {
   let separators = if @path.sep == '\\' { "/\\" } else { "/" }
-  let trimmed = path.trim_end(chars=separators)
+  let mut trimmed = path.trim_end(chars=separators)
+  while trimmed.has_suffix("/.") ||
+        (@path.sep == '\\' && trimmed.has_suffix("\\.")) {
+    trimmed = trimmed[:trimmed.length() - 1].trim_end(chars=separators)
+  }
   if trimmed.is_empty() ||
     (@path.sep == '\\' && trimmed.length() == 2 && trimmed.has_suffix(":")) {
     path

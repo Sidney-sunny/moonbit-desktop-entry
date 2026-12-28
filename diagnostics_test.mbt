@@ -186,3 +186,72 @@ test "removing the main group cannot trap public inspection functions" {
     (Some(@desktop_entry.visibility(entry, "KDE")) catch { _ => None }) is None,
   )
 }
+
+///|
+test "HTTP authority and URI wire syntax are checked without opening a connection" {
+  let base = "[Desktop Entry]\nType=Link\nName=Site\nURL="
+  for
+    url in [
+      "https://[2001:db8::1]:443/%E5%9B%BE?q=x%26y#ref", "mailto:user@example.org?subject=Tools",
+      "file:/tmp/draw",
+    ] {
+    let info = @desktop_entry.inspect_entry(@desktop_entry.parse(base + url))
+    assert_eq(info.url, Some(url))
+  }
+  for
+    url in [
+      "https://host:x", "https://host:70000/", "http://[oops/path", "http://[::gg]/",
+      "http://a@b@host/", "https://host/a\"b", "https://host/a<b", "https:///x",
+      "https://host/#a#b",
+    ] {
+    let issues = @desktop_entry.diagnose(base + url)
+    assert_eq(issues.length(), 1)
+    assert_eq(issues[0].message, "invalid link target")
+  }
+}
+
+///|
+test "Implements uses D-Bus interface elements and the 255 byte boundary" {
+  let base = "[Desktop Entry]\nName=App\nType=Application\nExec=app\nImplements="
+  let longest = "a." + "b".repeat(253)
+  for interfaces in ["org.example.Editor1;_app._2;", longest, "x.y"] {
+    assert_true(@desktop_entry.diagnose(base + interfaces).is_empty())
+  }
+  for
+    interfaces in [
+      "App",
+      ".abc",
+      "abc.",
+      "1org.example",
+      "org.2app",
+      "org.a-b",
+      "org.例",
+      "org..app",
+      "org.good;;org.bad",
+      "org.a\\;b",
+      longest + "x",
+    ] {
+    let issues = @desktop_entry.diagnose(base + interfaces)
+    assert_eq(issues.length(), 1)
+    assert_eq(issues[0].key, Some("Implements"))
+    assert_eq(issues[0].line, Some(5))
+  }
+}
+
+///|
+test "application lists distinguish MIME types, categories and escaped keywords" {
+  let base = "[Desktop Entry]\nName=App\nType=Application\nExec=app\n"
+  let valid = base +
+    "MimeType=image/svg+xml;x-scheme-handler/https;application/x-vnd.foo;\nCategories=Graphics;X-Tools\nKeywords=a\\;b;two;"
+  assert_true(@desktop_entry.diagnose(valid).is_empty())
+  for
+    invalid in [
+      "MimeType=text", "MimeType=text/", "MimeType=/plain", "MimeType=x/y/z", "MimeType=text/ plain",
+      "MimeType=text/plain;;image/png", "MimeType=text/plain\\;charset=utf-8", "Categories=Graphics;;Tools;",
+      "Categories=Graphics;\\s;",
+    ] {
+    let issues = @desktop_entry.diagnose(base + invalid)
+    assert_eq(issues.length(), 1)
+    assert_eq(issues[0].line, Some(5))
+  }
+}

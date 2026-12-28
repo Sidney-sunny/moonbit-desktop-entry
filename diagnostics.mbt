@@ -253,43 +253,52 @@ fn Entry::check_fields(self : Entry, issues : Array[Diagnostic]) -> Unit {
 }
 
 ///|
-/// Structural checks only. Never contact the host or open a local file.
+/// Check syntax only. No URL is fetched and no local path is opened.
 fn valid_link_target(value : String) -> Bool {
-  guard value.split_once(":") is Some((scheme, rest)) &&
-    scheme is [first, .. tail] &&
-    first.is_ascii_alphabetic() &&
-    tail.all(c => {
-      c.is_ascii_alphabetic() || c.is_ascii_digit() || c is ('+' | '-' | '.')
-    }) &&
-    !rest.is_empty() else {
+  let target = @url.parse(value[:]) catch { _ => return false }
+  guard target.scheme is Some(scheme) && value.length() > scheme.length() + 1 else {
     return false
   }
-  if scheme.to_lower() is ("http" | "https") {
-    guard rest.strip_prefix("//") is Some(location) else { return false }
-    let end = location
-      .find_by(c => c is ('/' | '?' | '#'))
-      .unwrap_or(location.length())
-    let authority = location[:end]
-    let host_port = match authority.rev_split_once("@") {
-      Some((_, address)) => address
-      None => authority
-    }
-    if host_port.is_empty() || host_port.has_prefix(":") {
+  match scheme {
+    "http" | "https" => target.host is Some(host) && !host.is_empty()
+    _ => true
+  }
+}
+
+///|
+/// Reject definite directory references without testing PATH on the build host.
+fn executable_candidate(path : String) -> Bool {
+  !blank(path) &&
+  path != "." &&
+  path != ".." &&
+  !path.has_suffix("/") &&
+  !path.has_suffix("/.") &&
+  !path.has_suffix("/..")
+}
+
+///|
+/// Desktop Entry section 9 uses D-Bus interface names, not bus names.
+/// Valid names are ASCII, so the byte and code unit limits coincide.
+fn valid_interface(name : String) -> Bool {
+  guard name.length() <= 255 && name.contains_char('.') else { return false }
+  for part in name.split(".") {
+    guard part is [first, .. tail] &&
+      (first.is_ascii_alphabetic() || first == '_') &&
+      tail.all(c => c.is_ascii_alphabetic() || c.is_ascii_digit() || c == '_') else {
       return false
     }
   }
-  let mut hex = 0
-  for ch in rest {
-    if hex > 0 {
-      guard ch.is_ascii_hexdigit() else { return false }
-      hex -= 1
-    } else if ch == '%' {
-      hex = 2
-    } else if ch.is_control() || ch.is_whitespace() {
-      return false
-    }
+  true
+}
+
+///|
+/// Require two nonempty MIME tokens. Leave registry membership to the packager.
+fn valid_mime_type(item : String) -> Bool {
+  fn token(s : StringView) -> Bool {
+    !s.is_empty() &&
+    s.all(c => c > ' ' && c <= '~' && !"()<>@,;:\\\"/[]?=".contains_char(c))
   }
-  hex == 0
+  item.split_once("/") is Some((kind, subtype)) && token(kind) && token(subtype)
 }
 
 ///|
@@ -323,11 +332,25 @@ fn Entry::validate(self : Entry, issues : Array[Diagnostic]) -> Unit {
   }
   self.check_fields(issues)
   self.check_filters(issues)
+  if self.names("Implements").any(id => !valid_interface(id)) {
+    self.report(issues, main, "Implements", "invalid D-Bus interface name")
+  }
   if kind != "Link" && group.contains("URL") {
     self.report(issues, main, "URL", "URL requires Type=Link")
   }
   match kind {
     "Application" => {
+      if group.get("TryExec") is Some(path) && !executable_candidate(path) {
+        self.report(
+          issues, main, "TryExec", "expected an executable file name or path",
+        )
+      }
+      if self.names("MimeType").any(item => !valid_mime_type(item)) {
+        self.report(issues, main, "MimeType", "expected MIME type/subtype")
+      }
+      if self.names("Categories").any(blank) {
+        self.report(issues, main, "Categories", "empty category")
+      }
       let dbus = group.get("DBusActivatable") == Some("true")
       self.check_exec(issues, main, dbus)
       self.check_actions(issues, dbus)

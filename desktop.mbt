@@ -210,8 +210,7 @@ fn scan(source : String, issues : Array[Diagnostic]) -> Entry {
       entry.spellings.get_or_init(current, () => Map([]))[canonical] = key
     }
     entry.lines[(current, key)] = number
-    let items = if current == "Desktop Entry" &&
-      key is ("OnlyShowIn" | "NotShowIn" | "Actions") {
+    let items = if current == "Desktop Entry" && field_kind(key) is ListField {
       Some([])
     } else {
       None

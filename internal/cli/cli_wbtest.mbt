@@ -141,10 +141,15 @@ async test "invalid inputs and failed gates contribute to distinct audit totals"
 test "strip trailing separators for link probes without changing filesystem roots" {
   assert_eq(root_for_stat("/"), "/")
   assert_eq(root_for_stat("dir///"), "dir")
+  assert_eq(root_for_stat("dir//././/"), "dir")
+  assert_eq(root_for_stat("./.hidden/."), "./.hidden")
+  assert_eq(root_for_stat("../././"), "..")
+  assert_eq(root_for_stat("."), ".")
   assert_eq(root_for_stat("./a/../dir/"), "./a/../dir")
   if @path.sep == '\\' {
     assert_eq(root_for_stat("C:\\"), "C:\\")
     assert_eq(root_for_stat("C:\\dir\\"), "C:\\dir")
+    assert_eq(root_for_stat("C:\\dir\\.\\./"), "C:\\dir")
   } else {
     assert_eq(root_for_stat("dir\\"), "dir\\")
   }

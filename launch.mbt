@@ -5,7 +5,7 @@ fn append_word(
   quoted : Bool,
 ) -> Unit raise Failure {
   let word = String::from_array(token)
-  if args.is_empty() && (blank(word) || word.contains_char('=')) {
+  if args.is_empty() && (!executable_candidate(word) || word.contains_char('=')) {
     raise Failure("invalid executable")
   }
   if args.is_empty() && word.contains_char('/') && !word.has_prefix("/") {

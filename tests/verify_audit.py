@@ -80,8 +80,9 @@ def verify_audit(run, examples):
             assert [row["ok"] for row in errors] == [False, False, True]
             assert "regular file" in errors[0]["errors"][0]["message"]
             assert run("show", paths[0], fail=True, errors=("regular file",)) == ""
-            # A trailing separator must not make an explicit symlink root traversable.
-            for path in [str(root / "loop"), str(root / "loop") + "/", root / "duplicate.desktop"]:
+            # The final directory is still a symlink with trailing slashes or dots.
+            loop = str(root / "loop")
+            for path in [loop, loop + "/", loop + "/.", loop + "//././/", root / "duplicate.desktop"]:
                 rows = json.loads(run("check", "--recursive", "--json", path, good, fail=True))
                 assert [row["ok"] for row in rows] == [False, True]
                 assert "regular file or directory" in rows[0]["errors"][0]["message"]

@@ -193,6 +193,26 @@ test "embedded fields share the one-input rule with standalone fields" {
 }
 
 ///|
+test "directories and dot segments never identify an executable" {
+  let base = "[Desktop Entry]\nType=Application\nName=App\n"
+  for name in ["/", "/opt/bin/", ".", "..", "/tmp/.", "/tmp/.."] {
+    let issues = @desktop_entry.diagnose(base + "Exec=" + name + " --flag")
+    assert_eq(issues.length(), 1)
+    assert_eq(issues[0].key, Some("Exec"))
+    let probe = @desktop_entry.diagnose(base + "Exec=app\nTryExec=" + name)
+    assert_eq(probe.length(), 1)
+    assert_eq(probe[0].key, Some("TryExec"))
+  }
+  for name in [".hidden", "/opt/dir/../app", "tool."] {
+    let source = base + "TryExec=" + name + "\nExec=" + name
+    assert_true(@desktop_entry.diagnose(source).is_empty())
+  }
+  assert_false(
+    @desktop_entry.diagnose(base + "Exec=app\nTryExec=  ").is_empty(),
+  )
+}
+
+///|
 test "a program is a name or absolute path, and literal tabs need quotes" {
   let base = "[Desktop Entry]\nType=Application\nName=App\nExec="
   for
