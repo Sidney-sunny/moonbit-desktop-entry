@@ -112,3 +112,77 @@ test "a trailing separator is optional but embedded empty desktop names are erro
     )
   }
 }
+
+///|
+test "actions require a nonempty identifier and accept only action-specific standard fields" {
+  let base = "[Desktop Entry]\nType=Application\nName=Tools\nExec=tools\n"
+  let orphan = @desktop_entry.diagnose(
+    base + "[Desktop Action]\nName=Open\nExec=tools",
+  )
+  assert_eq(orphan.length(), 1)
+  assert_eq(orphan[0].line, Some(5))
+  let source = base +
+    "Actions=Open;\n[Desktop Action Open]\nName=Open\nExec=tools --open\nX-Mode=light\n"
+  assert_true(@desktop_entry.diagnose(source).is_empty())
+  for
+    field in [
+      "Type=Link", "URL=https://example.org", "Terminal=no", "Actions=Other;", "Hidden=true",
+      "Comment=Bad",
+    ] {
+    let errors = @desktop_entry.diagnose(source + field)
+    assert_eq(errors.length(), 1)
+    assert_eq(errors[0].group, Some("Desktop Action Open"))
+    assert_eq(errors[0].line, Some(10))
+  }
+}
+
+///|
+test "link targets need a scheme, meaningful target and well-formed percent escapes" {
+  let base = "[Desktop Entry]\nType=Link\nName=Site\nURL="
+  for
+    target in [
+      "https://example.org/a%20b?q=1#doc", "file:///tmp/one%20two", "mailto:user@example.org",
+      "x-example+view.2:data", "https://[::1]/", "urn:isbn:978...",
+    ] {
+    assert_true(@desktop_entry.diagnose(base + target).is_empty())
+  }
+  for
+    target in [
+      "example.org", "not a url", ":x", "42:foo", "bad/key:abc", "http://", "HTTP:///foo",
+      "https:abc", "https://?q", "http://user@/x", "http://:80", "file:", "https://a/b c",
+      "file:///d%xx", "mailto:a%", "https://x/%1", "file:///a\\nb",
+    ] {
+    let issues = @desktop_entry.diagnose(base + target)
+    assert_eq(issues.length(), 1)
+    assert_eq(issues[0].key, Some("URL"))
+    assert_eq(issues[0].line, Some(4))
+  }
+}
+
+///|
+test "optional Version describes the specification with dotted numbers" {
+  let base = "[Desktop Entry]\nName=Demo\nType=Directory\nVersion="
+  for version in ["1.0", "1.5", "0.9.4"] {
+    assert_true(@desktop_entry.diagnose(base + version).is_empty())
+  }
+  for version in ["", "bad", "v1.0", ".0", "1.", "1..5"] {
+    let errors = @desktop_entry.diagnose(base + version)
+    assert_eq(errors.length(), 1)
+    assert_eq(errors[0].key, Some("Version"))
+  }
+}
+
+///|
+test "removing the main group cannot trap public inspection functions" {
+  let entry = @desktop_entry.parse("[Desktop Entry]\nType=Directory\nName=Demo")
+  entry.groups.remove("Desktop Entry")
+  assert_true(
+    (Some(@desktop_entry.inspect_entry(entry)) catch { _ => None }) is None,
+  )
+  assert_true(
+    (Some(@desktop_entry.translations(entry, "fr")) catch { _ => None }) is None,
+  )
+  assert_true(
+    (Some(@desktop_entry.visibility(entry, "KDE")) catch { _ => None }) is None,
+  )
+}

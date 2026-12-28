@@ -193,6 +193,24 @@ test "embedded fields share the one-input rule with standalone fields" {
 }
 
 ///|
+test "a program is a name or absolute path, and literal tabs need quotes" {
+  let base = "[Desktop Entry]\nType=Application\nName=App\nExec="
+  for
+    bad in [
+      "\"   \"", "./tool", "bin/tool", "\"sub dir/tool\"", "app\\targ", "app\targ",
+    ] {
+    let issues = @desktop_entry.diagnose(base + bad)
+    assert_eq(issues.length(), 1)
+    assert_eq(issues[0].key, Some("Exec"))
+  }
+  let command = "\"/opt/Tool Bin/draw\" \"a\\tb\" %f"
+  assert_eq(
+    @desktop_entry.preview(@desktop_entry.parse(base + command), "", ["hello"]),
+    ["/opt/Tool Bin/draw", "a\tb", "hello"],
+  )
+}
+
+///|
 test "desktop escaping precedes Exec quoting and never evaluates shell syntax" {
   let input =
     #|[Desktop Entry]

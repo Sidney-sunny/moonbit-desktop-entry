@@ -16,7 +16,11 @@ fn blank(value : String) -> Bool {
 }
 
 ///|
-fn decode(value : String, items : Array[String]?) -> String raise Failure {
+fn decode(
+  value : StringView,
+  items : Array[String]?,
+  allow_list_escape~ : Bool,
+) -> String raise Failure {
   let output = StringBuilder()
   let item = StringBuilder()
   let mut escape = false
@@ -35,7 +39,7 @@ fn decode(value : String, items : Array[String]?) -> String raise Failure {
         't' => '\t'
         'r' => '\r'
         '\\' => '\\'
-        ';' => ';'
+        ';' if allow_list_escape => ';'
         _ => raise Failure("unknown desktop escape \\\{ch}")
       }
     } else {
@@ -114,11 +118,14 @@ fn scan(source : String, issues : Array[Diagnostic]) -> Entry {
   let mut number = 0
   for raw in source.split("\n") {
     number += 1
-    let line = raw.trim()
+    // Ignore padding around '=', but keep trailing spaces in a display value.
+    // Strip one CR for CRLF input without hiding embedded control characters.
+    let line = raw.strip_suffix("\r").unwrap_or(raw).trim_start(chars=" \t")
     if line.is_empty() || line.has_prefix("#") {
       continue
     }
     if line.has_prefix("[") {
+      let line = line.trim_end(chars=" \t")
       current = ""
       let first = !saw_header
       saw_header = true
@@ -132,9 +139,8 @@ fn scan(source : String, issues : Array[Diagnostic]) -> Entry {
         continue
       }
       let name = line[1:line.length() - 1].to_owned()
-      guard name
-        .iter()
-        .all(ch => ch >= ' ' && ch <= '~' && ch != '[' && ch != ']') else {
+      guard !blank(name) &&
+        name.iter().all(ch => ch >= ' ' && ch <= '~' && ch != '[' && ch != ']') else {
         issues.push({
           line: Some(number),
           group: None,
@@ -182,7 +188,7 @@ fn scan(source : String, issues : Array[Diagnostic]) -> Entry {
       )
       continue
     }
-    let key = k.trim().to_owned()
+    let key = k.trim_end(chars=" \t").to_owned()
     let canonical = canonical_key(key) catch {
       Failure(message) => {
         entry.report(issues, current, key, message, line=number)
@@ -210,7 +216,11 @@ fn scan(source : String, issues : Array[Diagnostic]) -> Entry {
     } else {
       None
     }
-    let value = decode(v.trim_start().to_owned(), items) catch {
+    let allow_list_escape = match field_kind(base_key(key)) {
+      Scalar | Localized => !standard_group(current)
+      ListField | LocalizedList | Extension => true
+    }
+    let value = decode(v.trim_start(chars=" \t"), items, allow_list_escape~) catch {
       Failure(message) => {
         entry.report(issues, current, key, message)
         continue
@@ -265,18 +275,31 @@ pub struct Visibility {
 
 ///|
 fn Entry::check_filters(self : Entry, issues : Array[Diagnostic]) -> Unit {
-  let group = self.groups["Desktop Entry"]
+  guard self.groups.get("Desktop Entry") is Some(group) else {
+    self.report(issues, "Desktop Entry", "", "missing [Desktop Entry]")
+    return
+  }
   for key in ["Hidden", "NoDisplay"] {
     ignore(flag(group, key)) catch {
       Failure(message) => self.report(issues, "Desktop Entry", key, message)
     }
   }
   for key in ["OnlyShowIn", "NotShowIn"] {
-    if self.names(key).contains("") {
+    if self.names(key).any(blank) {
       self.report(issues, "Desktop Entry", key, "empty desktop name")
+    } else if self
+      .names(key)
+      .any(id => {
+        id.contains_char(':') ||
+        id.iter().any(c => c.is_whitespace() || c.is_control())
+      }) {
+      self.report(issues, "Desktop Entry", key, "invalid desktop name")
     }
   }
-  let deny = self.names("NotShowIn")
+  let deny = Map([])
+  for id in self.names("NotShowIn") {
+    deny[id] = true
+  }
   for id in self.names("OnlyShowIn") {
     if !id.is_empty() && deny.contains(id) {
       self.report(

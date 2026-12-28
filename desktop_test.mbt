@@ -144,3 +144,49 @@ test "reject malformed locale fragments and preserve alternate script labels" {
   )
   assert_eq(@desktop_entry.inspect_entry(entry, locale="x-test").name, "Marker")
 }
+
+///|
+test "assignment padding is distinct from trailing display text" {
+  let input = "[Desktop Entry] \r\nType = Directory\r\nName =  Tools  \t\r\nName[fr]=Outils  \n"
+  let entry = @desktop_entry.parse(input)
+  assert_eq(entry.groups["Desktop Entry"]["Name"], "Tools  \t")
+  assert_eq(@desktop_entry.inspect_entry(entry, locale="fr").name, "Outils  ")
+  assert_eq(
+    @desktop_entry.edit_metadata(input, "Name", Some("New")),
+    input.replace(old="Tools  \t", new="New"),
+  )
+  for bad in ["\rTools", "Tools\rMore", "Tools\r\r"] {
+    let issues = @desktop_entry.diagnose(
+      "[Desktop Entry]\nType=Directory\nName=" + bad + "\n",
+    )
+    assert_eq(issues.length(), 1)
+    assert_eq(issues[0].line, Some(3))
+  }
+}
+
+///|
+test "only lists use escaped semicolons and vendor data remains untouched" {
+  let base = "[Desktop Entry]\nType=Application\nName=Tools\nExec=draw\n"
+  for key in ["Comment", "Icon", "Name[fr]"] {
+    let issues = @desktop_entry.diagnose(base + key + "=a\\;b")
+    assert_eq(issues.length(), 1)
+    assert_eq(issues[0].key, Some(key))
+  }
+  let source = base +
+    "Keywords=a\\;b;c;\nKeywords[fr]=d\\;e;\nX-List=1\\;2;\n[X-Extra]\nName=a\\;b"
+  assert_true(@desktop_entry.diagnose(source).is_empty())
+  assert_eq(
+    @desktop_entry.edit_metadata(source, "Name", Some("A;B")),
+    source.replace(old="Tools", new="A;B"),
+  )
+}
+
+///|
+test "menu filters reject blank entries and unreachable session names" {
+  let source = "[Desktop Entry]\nType=Directory\nName=Folder\nOnlyShowIn="
+  for names in ["GNOME; ;", "GNOME;\\t;", "X:Y;", "GNOME;\u{3000};"] {
+    let issues = @desktop_entry.diagnose(source + names)
+    assert_eq(issues.length(), 1)
+    assert_eq(issues[0].key, Some("OnlyShowIn"))
+  }
+}

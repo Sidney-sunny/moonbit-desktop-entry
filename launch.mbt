@@ -8,6 +8,9 @@ fn append_word(
   if args.is_empty() && (blank(word) || word.contains_char('=')) {
     raise Failure("invalid executable")
   }
+  if args.is_empty() && word.contains_char('/') && !word.has_prefix("/") {
+    raise Failure("use an executable name or an absolute path")
+  }
   // Keep %% intact for expand_arg, but reject substitutions before losing
   // the distinction between quoted and unquoted arguments.
   if (quoted || args.is_empty()) &&
@@ -47,7 +50,7 @@ fn words(command : String) -> Array[String] raise Failure {
       } else {
         token.push(ch)
       }
-    } else if ch == ' ' || ch == '\t' {
+    } else if ch == ' ' {
       if closed || !token.is_empty() {
         append_word(args, token, closed)
         token = []
@@ -60,7 +63,7 @@ fn words(command : String) -> Array[String] raise Failure {
         raise Failure("quotes must start at an argument boundary")
       }
       quoted = true
-    } else if "'\\><~|&;$*?#()\r\n".contains_char(ch) || ch.to_int() == 96 {
+    } else if "'\\><~|&;$*?#()\t\r\n".contains_char(ch) || ch.to_int() == 96 {
       raise Failure("reserved character in Exec argument")
     } else {
       token.push(ch)
@@ -204,10 +207,10 @@ pub fn inspect_entry(
   desktop~ : String = "",
 ) -> Summary raise {
   let requested = locale_key(locale)
-  let group = entry.groups["Desktop Entry"]
   let issues = []
   entry.validate(issues)
   reject_errors(issues)
+  let group = entry.groups["Desktop Entry"]
   let aliases = entry.spellings.get("Desktop Entry")
   fn display(key : String) -> String? {
     let (selected, _) = selected_key(group, key, requested, aliases)
