@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "Sidney-sunny/desktop_entry"
 
 import {
@@ -27,9 +27,7 @@ pub fn visibility(Entry, String) -> Visibility raise
 // Errors
 
 // Types and methods
-pub struct AuditPlan {
-  // private fields
-}
+type AuditPlan
 pub fn AuditPlan::inspect(Self, String) -> AuditReport
 pub fn AuditPlan::new(locales? : Array[String], desktops? : Array[String], require_exact? : Bool, require_visible? : Bool) -> Self raise Failure
 

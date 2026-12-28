@@ -1,10 +1,10 @@
 ///|
 /// Reuse the same validated locales, desktop sessions and CI policy across files.
-pub struct AuditPlan {
-  priv languages : Array[String]
-  priv sessions : Array[String]
-  priv require_exact : Bool
-  priv require_visible : Bool
+struct AuditPlan {
+  languages : Array[String]
+  sessions : Array[String]
+  require_exact : Bool
+  require_visible : Bool
 }
 
 ///|
