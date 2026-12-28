@@ -15,6 +15,20 @@ fn input_error(err : Error) -> String {
 }
 
 ///|
+/// A trailing slash can make lstat follow the last directory symlink.
+/// Leave filesystem roots and intermediate components intact.
+fn root_for_stat(path : String) -> String {
+  let separators = if @path.sep == '\\' { "/\\" } else { "/" }
+  let trimmed = path.trim_end(chars=separators)
+  if trimmed.is_empty() ||
+    (@path.sep == '\\' && trimmed.length() == 2 && trimmed.has_suffix(":")) {
+    path
+  } else {
+    trimmed.to_owned()
+  }
+}
+
+///|
 /// Depth-first traversal without retaining open directories on the stack.
 /// Never follow links discovered inside a tree. An explicit non-regular root
 /// is reported so an entire requested tree cannot silently disappear.
@@ -23,7 +37,8 @@ async fn discover(root : String, inputs : Array[Input]) -> Unit {
   let pending = [root]
   while pending.pop() is Some(path) {
     try {
-      match @fs.kind(path, follow_symlink=false) {
+      let probe = if path == root { root_for_stat(path) } else { path }
+      match @fs.kind(probe, follow_symlink=false) {
         Directory => {
           let children = @fs.readdir(path)
           children.sort_by(String::lexical_compare)

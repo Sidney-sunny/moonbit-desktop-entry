@@ -52,8 +52,11 @@ fn parse_options(command : String, rest : ArrayView[String]) -> Options raise {
     }
     match flag {
       "--locale" if locale is None => locale = Some(value)
-      "--desktop" if command == "show" && desktop is None =>
+      "--desktop" if command == "show" && desktop is None => {
+        // Use the same session syntax as a single --desktop in audit.
+        ignore(@desktop_entry.AuditPlan::new(desktops=[value]))
         desktop = Some(value)
+      }
       "--action" if command != "show" && action is None => action = Some(value)
       _ => raise Failure("invalid or duplicate option: \{flag}")
     }
@@ -68,6 +71,11 @@ async fn read_source(path : String) -> String {
     if path == "-" {
       @stdio.stdin.text.read_all()
     } else {
+      // Opening a named pipe here would wait indefinitely for a writer and
+      // prevent the rest of a batch from being checked. Use '-' for streams.
+      guard @fs.kind(path) is Regular else {
+        raise Failure("expected a regular file: \{path} (use - for stdin)")
+      }
       @fs.read_text(path)
     }
   } catch {

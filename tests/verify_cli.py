@@ -27,12 +27,13 @@ def process(*args, cwd=ROOT, data=b"", fail=False, errors=()):
     result = subprocess.run([str(arg) for arg in args], cwd=cwd, input=data,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             timeout=45, check=False)
-    if (result.returncode == 0) == fail:
+    # A crash must never satisfy a negative test.
+    if result.returncode != (1 if fail else 0):
         raise AssertionError((args, result.returncode,
                               result.stderr.decode("utf-8", "replace")[:700],
                               result.stdout.decode("utf-8", "replace")[:350]))
-    if errors or (fail and result.stdout):
-        assert result.returncode == 1, result.returncode
+    if fail:
+        assert result.stdout or result.stderr, args
     if result.stdout and fail:
         assert not result.stderr, result.stderr
     for message in errors:
@@ -46,6 +47,9 @@ def run(*args, **options):
 
 if not BINARY.is_file():
     raise SystemExit(f"Build the selected CLI first. Missing file {BINARY}")
+
+if not __debug__:
+    raise SystemExit("Run verification without Python -O so assertions are enabled.")
 
 
 from xdg.DesktopEntry import DesktopEntry
@@ -73,6 +77,12 @@ reference.validate()
 link = ROOT / "examples/spec.desktop"
 directory = ROOT / "examples/graphics.directory"
 viewer = ROOT / "examples/viewer.desktop"
+usage = run("--help")
+for name in ("check", "audit", "show", "translations", "preview", "set", "unset"):
+    assert "  " + name + " " in usage
+unknown = subprocess.run([*CLI, "no-such-command"], input=b"", capture_output=True,
+                         timeout=15, check=False)
+assert unknown.returncode == 2 and not unknown.stdout and b"MoonDesktopEntry" in unknown.stderr
 assert run("check", path, link, directory, viewer).strip() == "OK"
 check_linux(path, link, directory, viewer)
 for fixture in [link, directory]:
@@ -122,6 +132,9 @@ assert json.loads(run("preview", viewer, "--all", "--", "--all"))[0][-1] == "--f
 assert json.loads(run("translations", path, "zh_CN.UTF-8", "--missing", "--require-exact")) == []
 assert json.loads(run("translations", viewer, "fr", "--require-exact", "--missing")) == []
 for command, flags in [
+    ("show", ["--desktop", "GNOME::KDE"]),
+    ("show", ["--desktop", "GNOME;KDE"]),
+    ("show", ["--desktop", "GNOME\u3000KDE"]),
     ("show", ["--locale", "fr", "--locale", "de"]),
     ("show", ["--desktop", "GNOME", "--desktop", "KDE"]),
     ("show", ["--action", "New"]),
@@ -159,6 +172,19 @@ blank = b"[Desktop Entry]\nName=Folder\nType=Directory\nName[fr]=\n"
 labels = json.loads(run("translations", "-", "fr", "--missing", "--require-exact",
                         data=blank, fail=True))
 assert len(labels) == 1 and labels[0]["exact"] and labels[0]["value"] == ""
+for space in ("\u3000", "\u00a0"):
+    data = blank.replace(b"[fr]=\n", f"[fr]={space}\n".encode())
+    result = json.loads(run("audit", "--json", "--locale", "fr", "--require-exact",
+                            "-", data=data, fail=True))
+    assert result["files"][0]["locales"][0]["gaps"][0]["reason"] == "blank"
+    assert result["summary"]["locales"]["fr"] == {"exact": 0, "total": 1}
+encoded = b"[Desktop Entry]\nType=Directory\nName=Folder\nName[fr.UTF-8]=Dossier  \n"
+assert json.loads(run("translations", "-", "fr", "--require-exact", data=encoded)) == [
+    dict(group="Desktop Entry", key="Name", selected="Name[fr.UTF-8]", exact=True, value="Dossier  ")
+]
+assert run("set", "-", "Name", "Outils", "--locale", "fr", data=encoded).encode() == (
+    encoded.replace(b"Dossier  ", b"Outils")
+)
 # When only an action localizes its icon, the main icon remains shared.
 localized_action = (b"[Desktop Entry]\nType=Application\nName=App\nName[fr]=Appli\n"
                     b"Icon=shared\nExec=app\nActions=New;\n[Desktop Action New]\n"
@@ -174,6 +200,15 @@ blank_icon = json.loads(run("translations", "-", "fr", "--missing", "--require-e
 assert blank_icon == [dict(group="Desktop Action New", key="Icon", selected="Icon[fr]",
                            exact=True, value="")]
 with tempfile.TemporaryDirectory(prefix="entry-") as temp:
+    # A preview must only render arguments, even for an installed executable.
+    marker = Path(temp) / "unexpected-launch"
+    sample = b"[Desktop Entry]\nType=Application\nName=Text\nExec=touch unexpected-launch %F\n"
+    assert json.loads(run("preview", "-", "--", "%c", "--locale", cwd=temp, data=sample)) == [
+        "touch", "unexpected-launch", "%c", "--locale"
+    ]
+    assert run("check", "-", cwd=temp, data=sample).strip() == "OK"
+    assert run("set", "-", "Name", "New", cwd=temp, data=sample).encode() == sample.replace(b"Text", b"New")
+    assert not marker.exists()
     literal = Path(temp) / "--json"
     literal.write_bytes(original_bytes)
     assert run("check", "--", "--json", cwd=temp).strip() == "OK"

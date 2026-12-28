@@ -36,7 +36,8 @@ pub fn AuditPlan::new(
   let sessions = []
   for desktop in desktops {
     for name in desktop.split(":") {
-      guard !name.is_empty() && !name.contains_any(chars=" \t\r\n;") else {
+      guard !name.is_empty() &&
+        !name.any(c => c == ';' || c.is_whitespace() || c.is_control()) else {
         raise Failure("invalid desktop session: \{desktop}")
       }
     }
