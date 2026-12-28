@@ -164,3 +164,25 @@ test "reject duplicate targets, empty sessions and policies without targets" {
     is None,
   )
 }
+
+///|
+test "translation gates reject Unicode whitespace while preserving the exact value" {
+  let plan = @desktop_entry.AuditPlan::new(
+    locales=["zh_CN"],
+    require_exact=true,
+  )
+  let base = "[Desktop Entry]\nType=Directory\nName=Folder\nName[zh_CN]="
+  for value in ["\u{00a0}", "\u{3000}", "\u{2003}\u{202f}"] {
+    let report = plan.inspect(base + value)
+    assert_false(report.ok)
+    assert_true(report.errors.is_empty())
+    assert_eq(report.locales[0].exact, 0)
+    assert_eq(report.locales[0].gaps[0].reason, "blank")
+    assert_eq(report.locales[0].gaps[0].value, value)
+    assert_eq(
+      @desktop_entry.diagnose("[Desktop Entry]\nType=Directory\nName=" + value).length(),
+      1,
+    )
+  }
+  assert_true(plan.inspect(base + "\u{3000}文件夹").ok)
+}

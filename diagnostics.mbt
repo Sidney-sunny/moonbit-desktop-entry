@@ -107,7 +107,7 @@ fn Entry::require_key(
   group : String,
   key : String,
 ) -> Unit {
-  if self.groups[group].get(key).unwrap_or("").trim().is_empty() {
+  if blank(self.groups[group].get(key).unwrap_or("")) {
     self.report(issues, group, key, "missing \{key}")
   }
 }
@@ -124,7 +124,7 @@ fn Entry::check_exec(
     return
   }
   self.require_key(issues, group, "Exec")
-  if command is Some(value) && !value.trim().is_empty() {
+  if command is Some(value) && !blank(value) {
     ignore(prepare_args(value, "Name", "file.desktop", None)) catch {
       Failure(message) => self.report(issues, group, "Exec", message)
     }
@@ -261,7 +261,7 @@ fn Entry::validate(self : Entry, issues : Array[Diagnostic]) -> Unit {
       }
     }
     _ =>
-      if !kind.trim().is_empty() {
+      if !blank(kind) {
         self.report(issues, main, "Type", "unsupported Type: \{kind}")
       }
   }

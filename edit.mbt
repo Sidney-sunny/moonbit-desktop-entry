@@ -1,6 +1,6 @@
 ///|
 fn encode_metadata(value : String) -> String raise {
-  guard !value.trim().is_empty() else {
+  guard !blank(value) else {
     raise Failure("use unset to remove empty metadata")
   }
   let chars = value.to_array()
@@ -140,15 +140,15 @@ pub fn edit_metadata(
       if value is Some(_) && !values.contains(key) {
         raise Failure("add a base \{key} first")
       }
-      "\{key}[\{locale_key(ll)}]"
+      spelling(entry.spellings.get(group), "\{key}[\{locale_key(ll)}]")
     }
-  }
-  if values.get(target) == value && value is Some(_) {
-    return source
   }
   let encoded = match value {
     Some(s) => Some(encode_metadata(s))
     None => None
+  }
+  if values.get(target) == value && value is Some(_) {
+    return source
   }
   let result = rewrite(source, group, target, encoded)
   let updated = parse(result)

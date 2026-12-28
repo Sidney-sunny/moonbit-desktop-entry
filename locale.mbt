@@ -1,17 +1,23 @@
 ///|
-/// Only write locale keys that can be selected by localized(). The encoding
-/// part, if present, describes the caller's environment, not the UTF-8 key.
+fn valid_locale_part(part : StringView) -> Bool {
+  let mut has_alnum = false
+  for c in part {
+    if c.is_ascii_alphabetic() || c.is_ascii_digit() {
+      has_alnum = true
+    } else if c != '-' && c != '_' {
+      return false
+    }
+  }
+  has_alnum
+}
+
+///|
+/// Strip the optional encoding from both a requested locale and a source key.
 fn locale_key(input : String) -> String raise Failure {
   let (base, modifier) = match input.split_once("@") {
     Some((b, m)) => {
-      guard !m.is_empty() else { raise Failure("empty locale modifier") }
-      for c in m {
-        guard c.is_ascii_alphabetic() ||
-          c.is_ascii_digit() ||
-          c == '-' ||
-          c == '_' else {
-          raise Failure("invalid locale modifier")
-        }
+      guard valid_locale_part(m) else {
+        raise Failure("invalid locale modifier")
       }
       (b.to_owned(), "@" + m.to_owned())
     }
@@ -19,14 +25,8 @@ fn locale_key(input : String) -> String raise Failure {
   }
   let stem = match base.split_once(".") {
     Some((language, encoding)) => {
-      guard !encoding.is_empty() else { raise Failure("empty locale encoding") }
-      for c in encoding {
-        guard c.is_ascii_alphabetic() ||
-          c.is_ascii_digit() ||
-          c == '-' ||
-          c == '_' else {
-          raise Failure("invalid locale encoding")
-        }
+      guard valid_locale_part(encoding) else {
+        raise Failure("invalid locale encoding")
       }
       language.to_owned()
     }
@@ -81,23 +81,37 @@ fn selected_key(
   group : Map[String, String],
   key : String,
   locale : String,
-) -> String {
-  for candidate in locales(locale) {
-    let localized_name = "\{key}[\{candidate}]"
+  aliases : Map[String, String]?,
+) -> (String, Bool) {
+  for index, candidate in locales(locale) {
+    let localized_name = spelling(aliases, "\{key}[\{candidate}]")
     if group.contains(localized_name) {
-      return localized_name
+      return (localized_name, index == 0)
     }
   }
-  key
+  (key, false)
 }
 
 ///|
+/// Look up a display value in a decoded group, ignoring encoding suffixes.
 pub fn localized(
   group : Map[String, String],
   key : String,
   locale : String,
 ) -> String? {
-  group.get(selected_key(group, key, locale))
+  // A standalone map has no Entry index. Only encoded keys need aliases.
+  let aliases = Map([])
+  for name in group.keys() {
+    guard name.contains_char('.') && name.has_prefix(key + "[") else {
+      continue
+    }
+    let canonical = canonical_key(name) catch { _ => continue }
+    if !group.contains(canonical) {
+      aliases[canonical] = name
+    }
+  }
+  let (selected, _) = selected_key(group, key, locale, Some(aliases))
+  group.get(selected)
 }
 
 ///|
@@ -146,12 +160,17 @@ fn Entry::display_fields(
       if !group.contains(key) {
         continue
       }
-      let selected = selected_key(group, key, requested)
+      let (selected, exact) = selected_key(
+        group,
+        key,
+        requested,
+        self.spellings.get(name),
+      )
       result.push(Translation::{
         group: name,
         key,
         selected,
-        exact: selected == "\{key}[\{requested}]",
+        exact,
         value: group[selected],
       })
     }
@@ -175,7 +194,7 @@ pub fn Translation::is_gap(self : Translation, entry : Entry) -> Bool {
 
 ///|
 fn Translation::gap_reason(self : Translation) -> String? {
-  if self.value.trim().is_empty() {
+  if blank(self.value) {
     Some("blank")
   } else if self.exact {
     None

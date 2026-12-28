@@ -129,6 +129,21 @@ test "refuse unsafe keys, orphan translations and undesignated groups" {
 }
 
 ///|
+test "an unchanged empty value still fails set validation" {
+  let source = "[Desktop Entry]\nType=Directory\nName=Folder\nName[fr]=\n"
+  for value in ["", "\u{00a0}", "\u{3000}"] {
+    assert_true(
+      (Some(
+        @desktop_entry.edit_metadata(source, "Name", Some(value), locale="fr"),
+      ) catch {
+        _ => None
+      })
+      is None,
+    )
+  }
+}
+
+///|
 test "report exactly which key supplied the value for each group" {
   let entry = @desktop_entry.parse(sample)
   let selected = @desktop_entry.translations(entry, "fr_CA.UTF-8")

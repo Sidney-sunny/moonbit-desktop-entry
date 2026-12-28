@@ -5,7 +5,7 @@ fn append_word(
   quoted : Bool,
 ) -> Unit raise Failure {
   let word = String::from_array(token)
-  if args.is_empty() && (word.is_empty() || word.contains_char('=')) {
+  if args.is_empty() && (blank(word) || word.contains_char('=')) {
     raise Failure("invalid executable")
   }
   // Keep %% intact for expand_arg, but reject substitutions before losing
@@ -208,12 +208,17 @@ pub fn inspect_entry(
   let issues = []
   entry.validate(issues)
   reject_errors(issues)
+  let aliases = entry.spellings.get("Desktop Entry")
+  fn display(key : String) -> String? {
+    let (selected, _) = selected_key(group, key, requested, aliases)
+    group.get(selected)
+  }
   {
     entry_type: group["Type"],
-    name: localized(group, "Name", requested).unwrap_or(group["Name"]),
-    comment: localized(group, "Comment", requested),
-    generic_name: localized(group, "GenericName", requested),
-    icon: localized(group, "Icon", requested),
+    name: display("Name").unwrap_or(group["Name"]),
+    comment: display("Comment"),
+    generic_name: display("GenericName"),
+    icon: display("Icon"),
     url: group.get("URL"),
     visibility: entry.menu(desktop),
     actions: entry.names("Actions").copy(),

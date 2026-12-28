@@ -1,10 +1,18 @@
 ///|
 /// Groups contain decoded values. The parser also keeps source positions and
 /// list boundaries, which cannot be reconstructed after decoding an escaped ';'.
+/// Treat the maps as read-only. Use edit_metadata to change a document.
 pub struct Entry {
   groups : Map[String, Map[String, String]]
   priv lines : Map[(String, String), Int32]
   priv lists : Map[String, Array[String]]
+  priv spellings : Map[String, Map[String, String]]
+}
+
+///|
+/// Include Unicode spaces such as NBSP and ideographic space in blank checks.
+fn blank(value : String) -> Bool {
+  value.iter().all(c => c.is_whitespace())
 }
 
 ///|
@@ -65,25 +73,42 @@ fn valid_identifier(plain : String) -> Bool {
 }
 
 ///|
-fn check_key(key : String) -> Unit raise Failure {
-  let plain = match key.split_once("[") {
+/// Return the key used for comparison. Preserve the original spelling for
+/// diagnostics, public maps and in-place replacement of an existing key.
+fn canonical_key(key : String) -> String raise Failure {
+  match key.split_once("[") {
     Some((name, tail)) => {
-      guard tail.strip_suffix("]") is Some(locale) else {
+      guard valid_identifier(name.to_owned()) &&
+        tail.strip_suffix("]") is Some(locale) else {
         raise Failure("invalid localized key \{key}")
       }
-      ignore(locale_key(locale.to_owned()))
-      name.to_owned()
+      "\{name}[\{locale_key(locale.to_owned())}]"
     }
-    None => key
+    None => {
+      guard valid_identifier(key) else { raise Failure("invalid key \{key}") }
+      key
+    }
   }
-  guard valid_identifier(plain) else { raise Failure("invalid key \{key}") }
+}
+
+///|
+fn spelling(aliases : Map[String, String]?, key : String) -> String {
+  match aliases {
+    None => key
+    Some(names) => names.get(key).unwrap_or(key)
+  }
 }
 
 ///|
 /// Recover at the next group header after a malformed or duplicate header.
 /// Never merge that group's assignments into the previous one.
 fn scan(source : String, issues : Array[Diagnostic]) -> Entry {
-  let entry : Entry = { groups: Map([]), lines: Map([]), lists: Map([]), }
+  let entry : Entry = {
+    groups: Map([]),
+    lines: Map([]),
+    lists: Map([]),
+    spellings: Map([]),
+  }
   let mut current = ""
   let mut saw_header = false
   let mut number = 0
@@ -158,14 +183,14 @@ fn scan(source : String, issues : Array[Diagnostic]) -> Entry {
       continue
     }
     let key = k.trim().to_owned()
-    check_key(key) catch {
+    let canonical = canonical_key(key) catch {
       Failure(message) => {
         entry.report(issues, current, key, message, line=number)
         continue
       }
     }
-    if entry.lines.contains((current, key)) {
-      let first = entry.lines[(current, key)]
+    let original = spelling(entry.spellings.get(current), canonical)
+    if entry.lines.get((current, original)) is Some(first) {
       entry.report(
         issues,
         current,
@@ -174,6 +199,9 @@ fn scan(source : String, issues : Array[Diagnostic]) -> Entry {
         line=number,
       )
       continue
+    }
+    if canonical != key {
+      entry.spellings.get_or_init(current, () => Map([]))[canonical] = key
     }
     entry.lines[(current, key)] = number
     let items = if current == "Desktop Entry" &&
