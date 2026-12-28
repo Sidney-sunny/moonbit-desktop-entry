@@ -175,7 +175,15 @@ desktop-entry preview examples/viewer.desktop --all -- a.pdf 'b c.pdf'
 
 ## 在 MoonBit 代码中使用
 
-执行 `moon add Sidney-sunny/desktop_entry@0.2.0`，并将 `"Sidney-sunny/desktop_entry"` 加入包的 `moon.pkg` 导入列表。下例对字符串做检查，无需文件系统。
+在已有 MoonBit 模块中执行 `moon add Sidney-sunny/desktop_entry@0.2.0`。如果只运行下方两个黑盒测试，将以下导入加到包的 `moon.pkg`。业务代码直接调用时使用普通导入，去掉 `for "test"`。
+
+```moon.pkg
+import {
+  "Sidney-sunny/desktop_entry",
+} for "test"
+```
+
+将两个代码块依次保存到同一个 `usage_test.mbt`，在包目录运行 `moon test --deny-warn`。第一个示例对字符串做检查，无需文件系统。
 
 ```mbt
 test "inspect a desktop entry" {
