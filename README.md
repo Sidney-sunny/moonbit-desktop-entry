@@ -8,18 +8,24 @@ MoonDesktopEntry 用 MoonBit 读取 `.desktop` 和 `.directory` 文件，给出�
 
 ## 安装与运行
 
-安装 [MoonBit 工具链](https://www.moonbitlang.com/download/) 后，可从 Mooncakes 安装 `0.2.0` 的原生命令。编译需要本机 C 工具链。
+安装 [MoonBit 工具链](https://www.moonbitlang.com/download/)，用 `moon version --all` 确认 `moonc` 至少为 `1.0.0-rc3`。本版使用 `1.0.0-rc3+59b6157b9` 验证。下文命令以 Linux 和 Bash 为例。
+
+**从源码快速检查**。只需 Git 与 MoonBit 即可运行默认的 Wasm 示例。最后一条命令检查仓库中两个应用、一个链接和一个菜单目录，全部通过时输出 `OK`。
 
 ```sh
-moon install Sidney-sunny/desktop_entry/cmd/desktop-entry@0.2.0
+git clone --branch v0.3.0 --depth 1 https://github.com/Sidney-sunny/moonbit-desktop-entry.git
+cd moonbit-desktop-entry
+moon run cmd/main -- check --recursive examples
+```
+
+**安装原生命令**。需要本机 C 工具链。将 MoonBit 的安装目录（默认为 `~/.moon/bin`）加入 `PATH`，再从 Mooncakes 安装。
+
+```sh
+moon install Sidney-sunny/desktop_entry/cmd/desktop-entry@0.3.0
 desktop-entry --help
 ```
 
-下文示例文件都在仓库的 [examples](https://github.com/Sidney-sunny/moonbit-desktop-entry/tree/v0.2.0/examples) 目录中。要使用当前源码，可在仓库根目录执行 `moon install ./cmd/desktop-entry`，或把示例中的 `desktop-entry` 换成 `moon run cmd/main --` 直接用 Wasm 运行。
-
-```sh
-moon run cmd/main -- check --recursive examples
-```
+下文均在仓库根目录使用 [examples](https://github.com/Sidney-sunny/moonbit-desktop-entry/tree/v0.3.0/examples) 下的文件。可把 `desktop-entry` 换成 `moon run cmd/main --` 直接运行，或用 `moon install ./cmd/desktop-entry` 安装本地源码。
 
 ## 打包前检查译文和菜单
 
@@ -39,7 +45,7 @@ Files 4 | Failed 0 | Invalid 0
   XFCE  3 visible, 1 hidden
 ```
 
-只有精确匹配且非空白的译文才计入 `exact`。共用图标不计入分母。示例中的 9 个加拿大法语字段都发生了回退，XFCE 隐藏了绘图工作室。默认情况下，这些情况只会出现在报告中。
+只有精确匹配且非空白的译文才计入 `exact`。共用图标不计入分母。指定 `fr_CA` 时，4 项选用了法语译文，5 项使用默认值。XFCE 隐藏了绘图工作室。默认情况下，这些情况只会出现在报告中。
 
 要在 CI 中要求所有入口都有完整的中文译文且在 GNOME 可见，可运行以下命令。
 
@@ -59,7 +65,9 @@ desktop-entry check --recursive examples
 desktop-entry check --json examples/studio.desktop examples/spec.desktop
 ```
 
-`check` 和 `audit` 都支持 `--recursive`，可混用目录、文件和标准输入 `-`。目录内按文件名排序、深度优先扫描，只选取 `.desktop` 和 `.directory` 普通文件，跳过扫描途中遇到的符号链接和特殊文件。显式指定的普通文件不受扩展名限制。指定的目录中没有匹配文件时会报错，避免空目录误通过检查。
+`check` 和 `audit` 都支持 `--recursive`，可混用目录、文件和标准输入 `-`。目录内按文件名排序、深度优先扫描，只选取 `.desktop` 和 `.directory` 普通文件。显式指定的普通文件不受扩展名限制。指定的目录中没有匹配文件时会报错，避免空目录误通过检查。
+
+递归模式跳过扫描途中遇到的符号链接与特殊文件。如果指定的扫描根本身是符号链接，命令会报错。路径中的上级目录仍由操作系统解析。非递归模式允许显式读取指向普通文件的符号链接。读取管道数据请用 `-`。
 
 全部通过时，普通模式只输出一行 `OK`。若有文件无法读取或内容有误，命令会继续检查余下文件，把失败路径和原因写入标准错误，最后返回状态码 `1`。文件名以 `--` 开头时，可用 `check -- --example.desktop`。
 
@@ -101,6 +109,8 @@ desktop-entry show examples/studio.desktop --desktop XFCE:KDE
 
 `Hidden` 和 `NoDisplay` 优先于桌面列表。随后按冒号分隔的桌面名称依次查找，第一次命中即决定结果。没有命中时，存在 `OnlyShowIn` 的条目默认不显示，其他条目默认显示。报告包含两份过滤列表，也会返回文件中存在的本地化名称、通用名、图标、说明和链接目标。
 
+`show` 和 `audit` 的 `--desktop` 参数区分大小写，拒绝空段、空白、控制字符和分号。`show` 不指定桌面时使用未匹配的默认规则，不指定语言时使用 `C`。菜单判断只根据输入文件和提供的会话，不读取本机桌面设置。
+
 ## 查找并补齐翻译
 
 ```sh
@@ -115,8 +125,8 @@ desktop-entry unset studio-fr.desktop Name --action New --locale fr_CA > restore
 
 - `translations` 列出主组的 `Name`、`GenericName`、`Comment`、`Icon`，以及各快捷动作的 `Name` 和 `Icon`。只列出文件中存在的字段。`selected` 是实际使用的键，`exact` 表示键是否精确匹配请求的语言地区。
 - `--missing` 只列出发生回退或值为空白的字段。`--require-exact` 在存在这些字段时返回 `1`，可以与 `--missing` 一起用于 CI。只有默认 `Icon` 的组共用同一图标，完整报告会列出它，缺译检查会跳过它。某组存在 `Icon[语言]` 时，该组的图标参与缺译检查。
-- 语言匹配忽略编码。请求 `sr_RS.UTF-8@latin` 时，依次尝试 `sr_RS@latin`、`sr_RS`、`sr@latin`、`sr`，最后使用默认值。编辑时 `zh_CN.UTF-8` 写作 `zh_CN`。
-- `set`、`unset` 可编辑上述文字字段及 `Icon`，动作只支持 `Name` 和 `Icon`。每组的翻译都要有同组默认值。默认名称不能删除，其他默认值须在删除所有对应翻译后才能移除。
+- 请求和文件中的语言键都忽略编码后缀。请求 `sr_RS.UTF-8@latin` 时，依次尝试 `sr_RS@latin`、`sr_RS`、`sr@latin`、`sr`，最后使用默认值。新增 `zh_CN.UTF-8` 时写作 `zh_CN`，改写已有键时保留原拼写。同组中仅编码不同的同名键会报重复。`audit` 也会拒绝归一化后重复的地区和重复的桌面会话。
+- `set`、`unset` 可编辑上述文字字段及 `Icon`，动作只支持 `Name` 和 `Icon`。`set` 拒绝空字符串和纯空白值。每组的翻译都要有同组默认值。默认名称不能删除，其他默认值须在删除所有对应翻译后才能移除。
 
 例如，为应用添加法语图标后，查看加拿大法语环境选中了哪个键。
 
@@ -146,7 +156,7 @@ desktop-entry preview examples/studio.desktop --locale zh_CN -- 'my art.svg' '�
 ["sketch", "--icon", "applications-graphics", "--title", "绘图工作室", "my art.svg", "图纸 2.svg"]
 ```
 
-`--` 以后的每个输入都按原样保留，即使内容是 `--locale` 或 `%c`。预览快捷动作时使用 `--action`。
+`--` 以后的字符串按输入处理，即使内容是 `--locale` 或 `%c` 也不会重新解析。实际使用几个输入由占位符决定。预览快捷动作时使用 `--action`。
 
 ```sh
 desktop-entry preview examples/studio.desktop --action New
@@ -169,13 +179,15 @@ desktop-entry preview examples/viewer.desktop --all -- a.pdf 'b c.pdf'
 | `%c`、`%i` | 应用的本地化名称与图标。非空图标展开为 `--icon` 和图标值，空图标省略。 |
 | `%k`、`%%` | 输入文件路径和字面百分号。标准输入没有路径，`%k` 展开为空字符串。 |
 
-`--all` 始终返回数组的数组，无输入或没有单文件占位符时只返回一组。每条命令最多有一个文件或 URL 占位符。`%F`、`%U`、`%i` 要单独成参。双引号须包住整个参数，引号内可用 `%%`，不能使用替换字段。已废弃的 `%d`、`%D`、`%n`、`%N`、`%v`、`%m` 会被移除。
+`--all` 始终返回数组的数组，无输入或没有单文件占位符时只返回一组。无输入时移除文件占位符，保留同一参数中的其他文字，例如 `--file=%f` 会留下 `--file=`。没有文件或 URL 占位符时不追加输入。
+
+每条命令最多有一个文件或 URL 占位符。`%F`、`%U`、`%i` 要单独成参。双引号须包住整个参数，引号内可用 `%%`，不能使用替换字段。已废弃的 `%d`、`%D`、`%n`、`%N`、`%v`、`%m` 会被移除。
 
 调用方负责传入文件名或 URI。工具不下载文件、不查找图标、不检查 `TryExec` 的安装状态，也不连接 D-Bus。仅通过 D-Bus 激活且没有 `Exec` 的应用可通过校验，无法生成直接启动预览。
 
 ## 在 MoonBit 代码中使用
 
-在已有 MoonBit 模块中执行 `moon add Sidney-sunny/desktop_entry@0.2.0`。如果只运行下方两个黑盒测试，将以下导入加到包的 `moon.pkg`。业务代码直接调用时使用普通导入，去掉 `for "test"`。
+在已有 MoonBit 模块中执行 `moon add Sidney-sunny/desktop_entry@0.3.0`。如果只运行下方两个黑盒测试，将以下导入加到包的 `moon.pkg`。业务代码直接调用时使用普通导入，去掉 `for "test"`。
 
 ```moon.pkg
 import {
@@ -218,18 +230,37 @@ test "audit a directory label" {
 }
 ```
 
+## 支持范围与版本变化
+
+库支持 `wasm`、`wasm-gc`、`js` 和 `native`。两个命令入口共用 `internal/cli`，依赖标准库的异步文件接口，支持 `wasm` 和 `native`。解析后请只读使用 `Entry.groups`，修改文件请用 `edit_metadata`。
+
+本版以 [Desktop Entry 1.5](https://specifications.freedesktop.org/desktop-entry/latest-single/) 和 [Exec 字段规则](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html) 为依据，检查 `Application`、`Link` 和 `Directory`。打包时还需留意以下边界。
+
+- 输入使用无 BOM 的 UTF-8。支持 LF 和 CRLF，编辑时保留未改动的行。`OnlyShowIn` 和 `NotShowIn` 可以同时出现，但不能包含同一桌面名。`desktop-file-validate` 0.28 对 CRLF 和两个列表共存的限制更严。
+- `URL` 使用 MoonBit 标准库解析，要求绝对 URI，HTTP(S) 还需要非空主机。请对路径中的空格和非 ASCII 字符作百分号编码。`Version` 检查点分数字格式。`MimeType` 检查类型和子类型，`Implements` 检查 [D-Bus 接口名](https://dbus.freedesktop.org/doc/dbus-specification.html#message-protocol-names-interface)。不查询类别、桌面名和 MIME 类型的注册表，也不验证文件名与桌面 ID 的对应关系。
+- 编辑保留未知键和扩展组，不解释其业务含义。`Exec` 的程序须为可执行文件名或绝对路径。预览输出是参数数组，不做 shell 展开。文件或规则检查失败返回 `1`。未知命令会打印用法并返回 `2`。
+
+从 `0.2.0` 升级时请重新检查旧文件。`0.3.0` 加强了链接、执行参数、字段类型、地区键和空白值校验。`AuditPlan` 改为不透明类型，仍用 `AuditPlan::new` 创建并调用 `inspect`。
+
 ## 验证
 
+在源码仓库根目录运行。全部后端测试需要 C 工具链和 Node.js，发布包与示例检查还需要 Python 3。最后一步逐文件核对压缩包，并在临时 MoonBit 工作区中用解压后的包运行上方两个库示例。
+
 ```sh
-moon check --deny-warn
-moon test --target wasm --deny-warn
-moon test --target native --deny-warn
-moon build --target wasm --deny-warn
-python tests/verify_cli.py
+moon check --target all --deny-warn
+moon info
+moon fmt --check
+moon test --target all --deny-warn
+moon test --target all --release --deny-warn
+moon build --target all --deny-warn
+moon package
+python3 tests/verify_package.py
 ```
 
-对照脚本需要 Python 3 和 PyXDG，工具本身无需 Python。用 `--binary` 指定原生程序路径。Linux 下加 `--linux`，可用 GLib 和 `desktop-file-validate` 复核样例及改写结果。Ubuntu 上的依赖和完整命令见 [工作流](https://github.com/Sidney-sunny/moonbit-desktop-entry/blob/main/.github/workflows/test.yml)。
+运行工具本身无需 Python。命令行对照测试需要 PyXDG，可用 `python3 tests/verify_cli.py` 检查上一步生成的 Wasm，或用 `--binary` 指定原生程序路径。Linux 下加 `--linux`，会用 GLib 和 `desktop-file-validate` 复核样例及改写结果。Ubuntu 用户安装 `desktop-file-utils`、`python3-xdg`、`python3-gi`、`gir1.2-glib-2.0` 后可运行 `/usr/bin/python3 tests/verify_cli.py --linux`。完整环境与命令见 [工作流](https://github.com/Sidney-sunny/moonbit-desktop-entry/blob/v0.3.0/.github/workflows/test.yml)。
 
 PyXDG 0.28 的 `validate()` 会错误地要求含 `URL` 的链接使用 `Type=URL`。脚本对链接直接核对 `getType()` 和 `getURL()`，对应用和目录调用 `validate()`。
 
-依据 [freedesktop.org Desktop Entry 规范](https://specifications.freedesktop.org/desktop-entry/latest-single/) 和 [Exec 字段规则](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html) 实现。项目采用 [Apache-2.0](LICENSE) 许可证。
+## 许可证
+
+项目源码采用 [Apache-2.0](https://github.com/Sidney-sunny/moonbit-desktop-entry/blob/v0.3.0/LICENSE) 许可证。库和命令行只依赖 MoonBit 标准库。[PyXDG](https://www.freedesktop.org/wiki/Software/pyxdg/)、[GLib](https://docs.gtk.org/glib/) 和 [desktop-file-utils](https://www.freedesktop.org/wiki/Software/desktop-file-utils/) 由测试环境单独安装，发布包中不含这些工具的源码或二进制文件。
